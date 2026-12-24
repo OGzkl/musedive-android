@@ -8,7 +8,7 @@ the on-screen text, taps, swipes, types (Japanese and emoji included) and opens 
 
 **[Get MuseDive for Android on GitHub Releases](https://github.com/notef-neighbor/musedive-android/releases)** · [Design](docs/DESIGN.md) · [Tools](docs/API-REFERENCE.md)
 
-This independent community project requires your own Muse. No ESP32 board is needed. Our tested same-phone setup uses a Mac and USB once. See below for a community report about pairing without a Mac. See [Pair with Muse](#pair-with-muse). The app is under development. Check the active screen before asking Muse to perform sensitive actions.
+This independent community project requires your own Muse. No ESP32 board is needed. For same-phone registration use a Mac or a [Windows PC with BLE and USB](windows-relay/README.md). See [Pair with Muse](#pair-with-muse). The app is under development. Check the active screen before asking Muse to perform sensitive actions.
 
 **Privacy.** When requested, screen content, screenshots and voice input can be sent to your Muse on Meta's servers. The latest uploaded screen image stays in your Muse until replaced. Exclude sensitive apps in Details. Pause in the notification or disable MuseDive in Android accessibility settings to stop control. Keep pairing files and SDK tokens private.
 
@@ -72,9 +72,9 @@ New voice requests share one dedicated Muse side chat on this installation. Rest
 
 For the following methods choose **USB, Bluetooth or pairing file**.
 
-**Muse on this phone.** Connect the phone to a trusted Mac by USB for the first setup. Follow the [Mac relay instructions](mac-relay/README.md) to register through Muse on this phone without transferring a pairing file.
+**Muse on this phone.** Connect by USB and follow the [Windows relay guide (中文)](windows-relay/README.md) or [Mac relay instructions](mac-relay/README.md). Both require Bluetooth. Enter the SDK token only on the phone.
 
-### No Mac? Ask Muse about your setup (advanced)
+### Other SSH setups: ask Muse about your setup (advanced)
 
 One user reported pairing without a Mac after giving Muse SSH and Android Debug Bridge (ADB) access. We have not reproduced this. The host, connection method and commands are unknown. This is not a built-in pairing mode or a confirmed phone-only setup.
 
