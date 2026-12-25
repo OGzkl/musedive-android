@@ -3,7 +3,7 @@
     <string name="app_name">MuseHand</string>
     <string name="a11y_label">MuseHand</string>
     <string name="a11y_summary">頼んだときに Muse がこの電話を使えるようにします</string>
-    <string name="a11y_description">MuseHand は、あなたが頼んだときに、あなた自身の Muse が画面の文字を読み、タップ・スワイプ・入力・アプリを開く操作をできるようにします。画面の内容は、インターネット経由で Meta のサーバー上にあるあなたの Muse に、必要な指示のときだけ送られます。最新のスクリーンショット 1 枚は、次に撮るまで Muse のファイル（gadget-data/android-screen.jpg）に残ります。MuseHand 自身は何も保存しません。パスワード欄は読みません。MuseHand は障がいのある方のための支援ツールではありません。</string>
+    <string name="a11y_description">操作中に音量下キーを 2 回押すと操作を中断できます。この検出のためにキーイベントをフィルタリングしますが、キー入力は保存しません。 MuseHand は、あなたが頼んだときに、あなた自身の Muse が画面の文字を読み、タップ・スワイプ・入力・アプリを開く操作をできるようにします。画面の内容は、インターネット経由で Meta のサーバー上にあるあなたの Muse に、必要な指示のときだけ送られます。最新のスクリーンショット 1 枚は、次に撮るまで Muse のファイル（gadget-data/android-screen.jpg）に残ります。MuseHand 自身は何も保存しません。パスワード欄は読みません。MuseHand は障がいのある方のための支援ツールではありません。</string>
     <string name="tile_label">MUSE</string>
 
     <string name="channel_link">Muse との接続</string>

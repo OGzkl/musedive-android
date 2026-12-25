@@ -2,7 +2,7 @@
     <string name="app_name">MuseHand</string>
     <string name="a11y_label">MuseHand</string>
     <string name="a11y_summary">按你的要求让 Muse 操作这部手机</string>
-    <string name="a11y_description">你发出指令后，MuseHand 可让你的 Muse 读取屏幕文字、点击、滑动、输入和打开应用。仅在执行指令需要时，屏幕内容才会通过互联网发送给运行在 Meta 服务器上的 Muse。最新截图会保存在 Muse 的文件中（gadget-data/android-screen.jpg），直到被下一张覆盖。MuseHand 本身不保存这些内容，也不会读取密码框。MuseHand 并非面向残障人士的辅助工具。</string>
+    <string name="a11y_description">操作期间可双击音量减键接管。服务仅为识别该快捷键请求过滤按键事件，不保存按键内容。 你发出指令后，MuseHand 可让你的 Muse 读取屏幕文字、点击、滑动、输入和打开应用。仅在执行指令需要时，屏幕内容才会通过互联网发送给运行在 Meta 服务器上的 Muse。最新截图会保存在 Muse 的文件中（gadget-data/android-screen.jpg），直到被下一张覆盖。MuseHand 本身不保存这些内容，也不会读取密码框。MuseHand 并非面向残障人士的辅助工具。</string>
     <string name="tile_label">MUSE</string>
     <string name="channel_link">Muse 连接</string>
     <string name="channel_talk">对话与操作</string>

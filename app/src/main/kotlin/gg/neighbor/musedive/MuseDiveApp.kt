@@ -38,6 +38,7 @@ class AppStatus {
     }
 
     val link = MutableStateFlow<Link>(Link.Off)
+    val localTasks = MutableStateFlow(0)
     val talk = MutableStateFlow(TalkPhase.IDLE)
     val heard = MutableStateFlow("")
     val draft = MutableStateFlow("")

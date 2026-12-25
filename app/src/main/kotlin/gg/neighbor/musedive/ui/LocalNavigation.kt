@@ -12,6 +12,7 @@ import gg.neighbor.musedive.a11y.*
 import gg.neighbor.musedive.core.command.*
 import gg.neighbor.musedive.museDive
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.update
 
 private suspend fun handoff(task: QuickTask, dismissed: (QuickFlow.Result) -> Unit): Boolean = withContext(Dispatchers.Main.immediate) {
     val service = PilotAccessibilityService.current ?: return@withContext false
@@ -80,36 +81,41 @@ internal suspend fun navigateLocal(context: Context, route: LocalRoute, source: 
         policy.copy(paused = policy.paused || !app.prefs.agreed.value)
     }
     var handoffReason: QuickFlow.Result? = null
-    val result = withContext(Dispatchers.Default) {
-        engine.run(route.task, route.appName, { handoff(route.task) { handoffReason = it } }, source, reused, recognitionMs, known,
-            dismissal = { handoffReason },
-            rememberSelector = { id ->
-                if (revision != null && known != id)
-                    prefs.edit().putString("pending_" + route.task.name, revision + id).apply()
-            }) { target ->
-            withContext(Dispatchers.Main.immediate) launchIntent@{
-                val intent = when (target) {
-                    QuickTask.WIFI -> Intent(Settings.ACTION_WIFI_SETTINGS)
-                    QuickTask.BLUETOOTH -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
-                    QuickTask.DISPLAY -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
-                    QuickTask.STORAGE -> Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
-                    QuickTask.SOUND -> Intent(Settings.ACTION_SOUND_SETTINGS)
-                    QuickTask.LOCATION -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                    QuickTask.DATE -> Intent(Settings.ACTION_DATE_SETTINGS)
-                    QuickTask.APPS -> Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
-                    QuickTask.ACCESS -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-                    QuickTask.BATTERY -> Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
-                    else -> context.packageManager.getLaunchIntentForPackage(target.pkg)
-                } ?: return@launchIntent false
-                intent.setPackage(target.pkg)
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                if (intent.resolveActivity(context.packageManager)?.packageName != target.pkg ||
-                    !app.status.appInFront.value || !app.prefs.agreed.value || app.prefs.policy.value.paused ||
-                    target.pkg in app.prefs.policy.value.blockedPackages) return@launchIntent false
-                context.startActivity(intent)
-                true
+    app.status.localTasks.update { it + 1 }
+    val result = try {
+        withContext(Dispatchers.Default) {
+            engine.run(route.task, route.appName, { handoff(route.task) { handoffReason = it } }, source, reused, recognitionMs, known,
+                dismissal = { handoffReason },
+                rememberSelector = { id ->
+                    if (revision != null && known != id)
+                        prefs.edit().putString("pending_" + route.task.name, revision + id).apply()
+                }) { target ->
+                withContext(Dispatchers.Main.immediate) launchIntent@{
+                    val intent = when (target) {
+                        QuickTask.WIFI -> Intent(Settings.ACTION_WIFI_SETTINGS)
+                        QuickTask.BLUETOOTH -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                        QuickTask.DISPLAY -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
+                        QuickTask.STORAGE -> Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS)
+                        QuickTask.SOUND -> Intent(Settings.ACTION_SOUND_SETTINGS)
+                        QuickTask.LOCATION -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                        QuickTask.DATE -> Intent(Settings.ACTION_DATE_SETTINGS)
+                        QuickTask.APPS -> Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS)
+                        QuickTask.ACCESS -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        QuickTask.BATTERY -> Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+                        else -> context.packageManager.getLaunchIntentForPackage(target.pkg)
+                    } ?: return@launchIntent false
+                    intent.setPackage(target.pkg)
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    if (intent.resolveActivity(context.packageManager)?.packageName != target.pkg ||
+                        !app.status.appInFront.value || !app.prefs.agreed.value || app.prefs.policy.value.paused ||
+                        target.pkg in app.prefs.policy.value.blockedPackages) return@launchIntent false
+                    context.startActivity(intent)
+                    true
+                }
             }
         }
+    } finally {
+        app.status.localTasks.update { it - 1 }
     }
     if (result == QuickFlow.Result.OK && route.task != QuickTask.APP) {
         val recent = prefs.getString("recent", "").orEmpty().split(",").filter(String::isNotBlank)

@@ -67,6 +67,7 @@ fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, on
         app.status.banner.compareAndSet(shown, null)
     }
     val resident by app.prefs.showAvatar.collectAsState()
+    val taskAvatar by app.prefs.showTaskAvatar.collectAsState()
     val heard by app.status.heard.collectAsState()
     val reply by app.status.reply.collectAsState()
     val portrait by app.pairing.portrait.face.collectAsState()
@@ -78,6 +79,7 @@ fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, on
         link == gg.neighbor.musedive.AppStatus.Link.Ready && phase == gg.neighbor.musedive.core.cue.TalkPhase.IDLE
     HomePanel(home, banner, { app.status.banner.value = null }, onDetails, resident = resident, portrait = portrait,
         textInFlight = textInFlight,
+        taskAvatar = taskAvatar, toggleTaskAvatar = { app.prefs.setTaskAvatar(!taskAvatar) },
         shortcuts = { QuickMenu(setup.agreed && setup.accessibility && !policy.paused && !working &&
             !textInFlight && phase == gg.neighbor.musedive.core.cue.TalkPhase.IDLE) },
         composer = if (ready || textInFlight) ({
@@ -134,6 +136,7 @@ internal fun HomePanel(home: HomeModel, banner: Finish?, dismiss: () -> Unit, de
     shortcuts: (@Composable () -> Unit)? = null,
     textInFlight: Boolean = false,
     resident: Boolean = true, toggle: () -> Unit = {}, transcript: String = "", quit: () -> Unit = {}, reply: String = "", portrait: android.graphics.Bitmap? = null,
+    taskAvatar: Boolean = true, toggleTaskAvatar: (() -> Unit)? = null,
 ) {
     val waiting = !textInFlight && (composer != null || (home.primary == Primary.TALK && !home.talking))
     val palette = LocalPalette.current
@@ -187,6 +190,13 @@ internal fun HomePanel(home: HomeModel, banner: Finish?, dismiss: () -> Unit, de
                 }
                 if (waiting) Key(stringResource(R.string.action_stop), quit)
                 if (composer != null && home.primary == Primary.STOP) Key(label, press, fill = Signal.stop)
+            }
+            if (!resident && toggleTaskAvatar != null) {
+                Key(onClick = toggleTaskAvatar, modifier = Modifier.fillMaxWidth()) {
+                    Lamp(Signal.done, taskAvatar)
+                    Text(if (taskAvatar) "任务时显示角色 · 已开启" else "任务时显示角色 · 已关闭",
+                        color = ink, style = MuseType.keySmall)
+                }
             }
             if (composer != null) composer()
             else if (!textInFlight || home.primary == Primary.STOP) Key(label, press, Modifier.fillMaxWidth().heightIn(min = 60.dp),

@@ -41,6 +41,13 @@ class AppPrefs(context: Context) {
         prefs.edit().putString("action_speed", value.name).apply()
     }
     val showAvatar = resident.asStateFlow()
+    private val taskAvatar = MutableStateFlow(prefs.getBoolean("task_avatar", true))
+    val showTaskAvatar = taskAvatar.asStateFlow()
+
+    fun setTaskAvatar(value: Boolean) {
+        prefs.edit().putBoolean("task_avatar", value).apply()
+        taskAvatar.value = value
+    }
 
     fun setAvatar(value: Boolean) {
         prefs.edit().putBoolean("resident", value).apply()

@@ -17,7 +17,9 @@ if [[ $1 == host ]]; then
     esac
     cc -shared -I"$2/include" -I"$2/include/$os" "${sources[@]}" -o "$out/$lib"
 else
-    clang=("$2"/ndk/27.2.12479018/toolchains/llvm/prebuilt/*/bin/clang)
+    sdk=$2
+    if command -v cygpath >/dev/null; then sdk=$(cygpath -u "$sdk"); fi
+    clang=("$sdk"/ndk/"${MUSE_NDK_VERSION:-27.2.12479018}"/toolchains/llvm/prebuilt/*/bin/clang)
     if [[ ! -x $clang ]]; then
         echo "Muse avatar omitted: install NDK 27.2.12479018." >&2
         exit 0

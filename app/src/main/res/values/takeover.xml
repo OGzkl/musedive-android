@@ -1,0 +1,4 @@
+<resources>
+    <string name="avatar_takeover">停止操作并暂停控制</string>
+    <string name="avatar_paused">已暂停，点击查看恢复选项</string>
+</resources>

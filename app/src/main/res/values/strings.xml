@@ -3,7 +3,7 @@
     <string name="app_name">MuseHand</string>
     <string name="a11y_label">MuseHand</string>
     <string name="a11y_summary">Lets your Muse use this phone when you ask</string>
-    <string name="a11y_description">MuseHand lets your own Muse read the text on your screen and tap, swipe, type and open apps when you ask it to. Screen content is sent over the internet to your Muse, which runs on Meta\'s servers, only for the command that needs it. The latest screenshot stays in your Muse\'s files (gadget-data/android-screen.jpg) until the next one replaces it; MuseHand itself stores nothing. Password fields are never read. MuseHand is not an assistive tool for disabilities.</string>
+    <string name="a11y_description">During a task, press Volume Down twice to take control. Key filtering detects this shortcut without storing keystrokes. MuseHand lets your own Muse read the text on your screen and tap, swipe, type and open apps when you ask it to. Screen content is sent over the internet to your Muse, which runs on Meta\'s servers, only for the command that needs it. The latest screenshot stays in your Muse\'s files (gadget-data/android-screen.jpg) until the next one replaces it; MuseHand itself stores nothing. Password fields are never read. MuseHand is not an assistive tool for disabilities.</string>
     <string name="tile_label">MUSE</string>
 
     <string name="channel_link">Muse link</string>

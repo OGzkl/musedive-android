@@ -88,7 +88,12 @@ class MuseLinkService : Service() {
         scope.launch {
             combine(app.prefs.policy, app.prefs.agreed) { policy, agreed -> policy.paused || !agreed }
                 .distinctUntilChanged()
-                .collect { paused -> if (paused) dispatcher.stopAll() }
+                .collect { paused ->
+                    if (paused) {
+                        dispatcher.stopAll()
+                        work.stopped()
+                    }
+                }
         }
         scope.launch {
             while (isActive) {

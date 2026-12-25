@@ -24,7 +24,8 @@ class PilotAccessibilityService : AccessibilityService() {
         private set
     val cursor = MuseCursor(this)
     internal val edgeLight by lazy { EdgeLight(this) }
-    private var companionFace: MuseCompanion? = null
+    internal var companionFace: MuseCompanion? = null
+        private set
     internal val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
     @Volatile var lastEventMs: Long = 0
         private set
@@ -53,6 +54,11 @@ class PilotAccessibilityService : AccessibilityService() {
                 startActivity(TalkTrigger.intent(this).putExtra(TalkActivity.EXTRA_START_ONLY, true))
             }
         }
+    }
+
+    override fun onKeyEvent(event: android.view.KeyEvent): Boolean {
+        companionFace?.handleKey(event)
+        return false // Preserve system volume handling.
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

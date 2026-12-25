@@ -11,6 +11,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import gg.neighbor.musedive.core.command.TapKind
 import kotlin.coroutines.resume
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import gg.neighbor.musedive.museDive
 
 /** Touches through `dispatchGesture`, or a node's own click action when the label's node takes one. */
 class GestureDriver(
@@ -27,6 +30,13 @@ class GestureDriver(
             cursor?.tap(x, y, (kind as? TapKind.Long)?.ms?.toLong() ?: (second + TAP_MS), second)
         }
         if (node != null && kind !is TapKind.Double) {
+            // A node action targets the app directly. No synthetic touch can land on the avatar.
+            val app = service.museDive
+            val epoch = app.actionGate.generation
+            if (withContext(Dispatchers.Main.immediate) {
+                    service.companionFace?.ownerTouching == true || app.prefs.policy.value.paused ||
+                        epoch != app.actionGate.generation
+                }) return null
             val action = if (kind is TapKind.Long) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
             clickableAncestor(node, x.toInt(), y.toInt(), action)?.let {
                 if (it.performAction(action)) {
@@ -44,7 +54,7 @@ class GestureDriver(
             }
             is TapKind.Long -> gesture.addStroke(stroke(x, y, x, y, 0, kind.ms.toLong()))
         }
-        return if (dispatch(gesture.build(), ::indicate)) "gesture" else null
+        return if (guarded(x, y, x, y, gesture.build(), ::indicate)) "gesture" else null
     }
 
     suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long): Boolean {
@@ -53,7 +63,7 @@ class GestureDriver(
         val endX = display.toPx(toX)
         val endY = display.toPx(toY)
         val stroke = stroke(x, y, endX, endY, 0, durationMs)
-        return dispatch(GestureDescription.Builder().addStroke(stroke).build()) {
+        return guarded(x, y, endX, endY, GestureDescription.Builder().addStroke(stroke).build()) {
             cursor?.swipe(x, y, endX, endY, durationMs)
         }
     }
@@ -81,7 +91,19 @@ class GestureDriver(
         return null
     }
 
+    private suspend fun guarded(x: Float, y: Float, endX: Float, endY: Float,
+        gesture: GestureDescription, accepted: () -> Unit): Boolean {
+        val app = service.museDive
+        val epoch = app.actionGate.generation
+        return withContext(Dispatchers.Main.immediate) {
+            if (service.companionFace?.makeRoom(x, y, endX, endY) == false ||
+                app.prefs.policy.value.paused || epoch != app.actionGate.generation) return@withContext false
+            dispatch(gesture, accepted)
+        }
+    }
+
     private suspend fun dispatch(gesture: GestureDescription, accepted: () -> Unit): Boolean = suspendCancellableCoroutine { cont ->
+        if (!cont.isActive) return@suspendCancellableCoroutine
         val callback = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 if (cont.isActive) cont.resume(true)

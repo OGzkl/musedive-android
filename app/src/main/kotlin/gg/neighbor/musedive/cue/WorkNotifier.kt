@@ -21,7 +21,7 @@ import gg.neighbor.musedive.museDive
  * own last words, or "Done ✓" / "Stopped ✕" (DESIGN.md 9). In front of MuseDive itself, an in-app banner instead.
  */
 class WorkNotifier(private val context: Context) : CommandListener {
-    private val cue = WorkCue()
+    private var cue = WorkCue()
     private var atWork = 0
     private val lock = Any()
     private val manager = context.getSystemService(NotificationManager::class.java)
@@ -81,6 +81,7 @@ class WorkNotifier(private val context: Context) : CommandListener {
 
     /** The owner pressed Stop: the working notice goes at once. */
     fun stopped() = synchronized(lock) {
+        cue = WorkCue()
         status.working.value = false
         manager.cancel(Notifications.ID_WORK)
     }

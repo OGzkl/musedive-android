@@ -7,8 +7,10 @@ cd build/pixel
 rm -f verified
 tmp=$(mktemp ./pixel.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
+checksum=(shasum -a 256)
+if ! command -v shasum >/dev/null; then checksum=(sha256sum); fi
 matches() {
-    [[ -f "$1" ]] && [[ "$(shasum -a 256 "$1" | cut -d ' ' -f 1)" == "$2" ]]
+    [[ -f "$1" ]] && [[ "$("${checksum[@]}" "$1" | cut -d ' ' -f 1)" == "$2" ]]
 }
 offline=$1
 fetch() {
