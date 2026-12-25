@@ -1,130 +1,85 @@
 # MuseHand for Android
 
-**CN.12.2 · versionCode 142**　基于 MuseDive 的 Android 中文版，支持无障碍读屏、局部 OCR、轻量图标识别和 AI 操作边缘光效。保留应用 ID `gg.neighbor.musedive.cn` 和原配对标识。
+[English](README.en.md) · [日本語](README.ja.md) · [指令参考](docs/API-REFERENCE.md) · [项目结构](docs/STRUCTURE.md)
 
-首次从 GitHub 构建前，在项目根目录用 Python 3 运行 `python tools/prepare_vosk.py`。脚本从 Alpha Cephei 获取中文离线语音模型并校验 SHA-256。离线构建可预先将原版 `vosk-model-small-cn-0.22.zip` 放到 `app/src/main/assets/vosk-cn.zip`，再运行同一命令校验。
+**CN.12.2**（`0.1.2-cn.12.2`，版本号 142）
 
-[日本語](README.ja.md)
+MuseHand 是基于 MuseDive 开发的 Android 中文版。它把你的手机连接到 Muse，让 Muse 在你授权后读取当前界面、点击控件、滑动页面、输入文字和打开应用。手机端通过 Android 无障碍服务执行操作，无需 ESP32。
 
-Talk to Muse and let it use your Android phone. MuseHand registers the phone with your own Muse as a gadget
-("MuseDive Android") and carries out Muse's `phone.*` commands through an Android accessibility service: it reads
-the on-screen text, taps, swipes, types (Japanese and emoji included) and opens apps.
+例如，打开系统设置后，你可以说「帮我找到显示设置，告诉我屏幕多久后会自动关闭，先不要修改」。执行期间，屏幕边缘的光圈会提示你 AI 正在操作。想接管手机时，在通知栏点**停止**即可中断当前任务。
 
-**[Get MuseHand for Android on GitHub Releases](https://github.com/OGzkl/MuseHand/releases)** · [Design](docs/DESIGN.md) · [Tools](docs/API-REFERENCE.md)
+## 手机如何读屏
 
-This independent community project requires your own Muse. No ESP32 board is needed. For same-phone registration use a Mac or a [Windows PC with BLE and USB](windows-relay/README.md). See [Pair with Muse](#pair-with-muse). The app is under development. Check the active screen before asking Muse to perform sensitive actions.
+| 场景 | 可用能力 |
+| --- | --- |
+| 普通列表、按钮和输入框 | 通过无障碍服务获取文字、控件位置和可操作状态 |
+| 图片中的文字或自绘界面 | 按需截取画面，对指定区域进行文字识别（OCR） |
+| 没有文字标签的图标 | 使用轻量图标模型辅助判断。识别结果可能有误 |
+| 中文语音输入 | 使用 Vosk 中文模型进行本地语音识别。与 Muse 通信仍需联网 |
 
-**Privacy.** When requested, screen content, screenshots and voice input can be sent to your Muse on Meta's servers. The latest uploaded screen image stays in your Muse until replaced. Exclude sensitive apps in Details. Pause in the notification or disable MuseHand in Android accessibility settings to stop control. Keep pairing files and SDK tokens private.
+当前配对和指令通道面向 Muse。要接入其他 AI，需自行适配连接、授权和指令协议，可从 [指令参考](docs/API-REFERENCE.md) 开始。
 
-## Build from source
+## 安装与首次使用
 
-For the animated avatar, install Android NDK 27.2.12479018 and see [avatar](avatar/README.md). The debug APK and the published APK have different signing keys. Switching between them requires a fresh install and pairing.
+最低支持 Android 8.0（API 26）。向 Muse 提供屏幕截图需要 Android 11 或更高版本，独立于输入法的文字输入方式需要 Android 13 或更高版本。
 
-Requirements: JDK 17 or newer (`JAVA_HOME` set, or `java` on `PATH`), Android SDK with platform android-36
-(`local.properties` with `sdk.dir=…`, or `ANDROID_HOME`).
+1. 在 [Releases](https://github.com/OGzkl/MuseHand/releases) 查看是否有对应版本的 APK。若没有，请按下方说明从源码构建。安装前核对版本和发布者提供的校验值。
+2. 在手机上打开 APK，按提示允许该文件管理器安装应用。启动 MuseHand，阅读并确认屏幕数据使用说明。
+3. 进入系统「设置 → 无障碍」，开启 MuseHand。若 Android 13 及以上版本将开关置灰，可在「设置 → 应用 → MuseHand → 右上角菜单」中查看「允许受限制的设置」。仅对确认来源的安装包开启。
+4. 按引导授予语音所需的麦克风权限和通知权限。若锁屏后经常断开，可将 MuseHand 的电池策略设为「不受限制」。
+5. 选择下方一种方式配对，确认连接的是自己的 Muse，然后启动服务。先用查询设置这类无需提交或付款的任务测试连接。
 
-```sh
-./gradlew test assembleDebug
+**从 MuseDive 中文版升级**时，应用 ID 仍为 `gg.neighbor.musedive.cn`。覆盖安装需要签名一致。若签名不同，请先确认能够重新配对，卸载会清除本机数据。
+
+## 选择配对方式
+
+| 你的设备 | 操作步骤 |
+| --- | --- |
+| Muse 和 MuseHand 在同一部手机上 | 用 USB 连接支持蓝牙的电脑，按 [Windows 中文指南](windows-relay/README.md) 或 [Mac 指南](mac-relay/README.md) 操作。中继方式只在手机上输入 SDK 令牌 |
+| 电脑已安装 Muse Pair | 在 MuseHand 中选择 Mac 或 Windows。在电脑的 Muse Pair 中输入 [SDK 令牌](https://gadgets.muse.ai/settings/sdk-tokens)，到 Muse 的设备设置中添加设备，再用 MuseHand 扫描私密二维码。扫码依赖 Google Play 服务 |
+| 已有这部手机专用的配对文件 | 在配对页选择 JSON 文件。验证成功后删除下载目录里的明文副本。生成方法见[英文指南](README.en.md#pairing-file) |
+| Muse 在另一部手机或平板上 | 可尝试在 MuseHand 中输入 SDK 令牌并开始蓝牙配对，再到另一台设备的 Muse 中添加设备。此方式尚未完成实机验证 |
+
+不要把令牌、配对二维码或配对文件发给他人，也不要提交到 Git。每台设备使用独立的配对文件，避免相互挤掉连接。
+
+## 控制与隐私
+
+- **对话与隐藏**　点击悬浮头像开始说话，长按可隐藏。隐藏头像后连接仍然有效。
+- **停止与暂停**　通知栏的「停止」用于中断当前任务。「暂停」用于暂时禁止 Muse 操作手机。要撤销读屏和操作权限，请在系统无障碍设置中关闭 MuseHand。
+- **限制访问**　在应用详情中将银行、支付、密码管理器等敏感应用加入排除列表。可在详情中查看最近指令的名称、结果和耗时。
+- **数据去向**　执行任务时，屏幕文字、截图或语音输入可能发送到 Meta 服务器上的 Muse。最近一次上传的截图会保留在 Muse 的 `gadget-data/android-screen.jpg`，直到被下一张覆盖。请先关闭含验证码、密钥等敏感信息的页面。
+
+## 从源码构建
+
+以下命令适用于 macOS 或 Linux。准备 Git、Python 3、JDK 17、Android SDK Platform 36、NDK `27.2.12479018` 和 Bash。设置 `ANDROID_HOME` 指向 SDK，或在项目根目录的 `local.properties` 中设置 `sdk.dir`。头像模块的主机测试还需要 C 编译器，详见[头像构建说明](avatar/README.md)。
+
+```bash
+git clone https://github.com/OGzkl/MuseHand.git
+cd MuseHand
+python3 tools/prepare_vosk.py
+./gradlew :app:assembleDebug
 ```
 
-The APK is `app/build/outputs/apk/debug/app-debug.apk`. The wrapper downloads its pinned Gradle version; dependency
-versions are pinned in `gradle/libs.versions.toml`.
+模型脚本会从 Alpha Cephei 下载约 44 MB 的中文语音模型并校验 SHA-256。若已有原版 `vosk-model-small-cn-0.22.zip`，请将其放在 `app/src/main/assets/vosk-cn.zip`，再运行同一脚本校验。首次构建还需联网获取 Gradle 依赖和头像模块源码。
 
-## Install
+构建成功后，将 `app/build/outputs/apk/debug/app-debug.apk` 复制到手机安装，或连接已授权 USB 调试的设备执行以下命令。
 
-For the signed build, download the APK from Releases, compare its SHA-256 against the release checksum, then open the APK on your phone. The following debug instructions are for developers.
-
-Android 8.0 (API 26) or later. Screenshots for Muse need Android 11, the keyboard-independent typing method
-Android 13.
-
-- With a USB cable and developer options on: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
-- Or copy the APK to the phone and open it (allow "Install unknown apps" for the file manager when asked).
-
-On Android 13 and later, an app installed outside Google Play cannot turn on its accessibility service until you
-allow it: Settings › Apps › MuseHand › ⋮ › **Allow restricted settings**. The setup screen says so at that step.
-
-## Set up (in the app)
-
-1. **Welcome**.
-2. **What MuseHand reads, and why**: read it and tap **Agree** (nothing is turned on before this).
-3. **Accessibility**: turn on MuseHand in Settings › Accessibility.
-4. **Microphone** and 5. **Notifications**: allow both.
-6. **Keep running in the background**: choose "Don't optimise" / "Unrestricted" for MuseHand.
-7. **Pair with Muse** (next section).
-8. **Your Muse avatar**. Tap Muse to talk or hold to hide without disconnecting. Drag to either side to
-   leave just the face visible. Tap the face to restore it. The **MUSE** Quick Settings tile and the home
-   screen switch show or hide Muse without starting the microphone. You can also talk using the notification,
-   the optional accessibility shortcut or the digital assistant.
-9. **Start**: the link starts and stays on, with a notification showing its state, **Talk**, **Pause** and
-   **Quit** (and **Stop** while Muse is working).
-
-Press the talk button, speak, and Muse acts on the phone; the screen you are on stays as it is. When Muse finishes
-you get "Muse" with its last answer, or "Done ✓". **Details** shows each setup item, the pairing, the last
-commands (name, result and how long each took; never screen text) and the list of apps MuseHand must never read or touch.
-
-New voice requests share one dedicated Muse side chat on this installation. Restarting the app or reconnecting keeps the same chat. Clearing app data or reinstalling starts a new one. Existing main chat messages stay where they are.
-
-**PayPay** — When MuseHand detects a PayPay window, it turns off its own accessibility service and stops the link. If PayPay still shows a restriction, reopen it. After payment, tap the notification or go to Settings → Accessibility → MuseHand to turn it back on.
-
-## Pair with Muse
-
-### Muse Pair QR (0.1.2+)
-
-1. Choose Mac or Windows in MuseHand. On your computer open Muse Pair for [Mac](https://museearth.ai/download/muse-pair) or [Windows](https://museearth.ai/download/muse-pair-windows) with Bluetooth enabled.
-2. Enter your [SDK token](https://gadgets.muse.ai/settings/sdk-tokens) in Muse Pair. In Muse → Settings → Devices, add the device shown by Muse Pair.
-3. Scan the private code in MuseHand with Google Play services. Never share or capture it. Android hardware verification is pending.
-
-For the following methods choose **USB, Bluetooth or pairing file**.
-
-**Muse on this phone.** Connect by USB and follow the [Windows relay guide (中文)](windows-relay/README.md) or [Mac relay instructions](mac-relay/README.md). Both require Bluetooth. Enter the SDK token only on the phone.
-
-### Other SSH setups: ask Muse about your setup (advanced)
-
-One user reported pairing without a Mac after giving Muse SSH and Android Debug Bridge (ADB) access. We have not reproduced this. The host, connection method and commands are unknown. This is not a built-in pairing mode or a confirmed phone-only setup.
-
-Start by asking Muse **without granting access**:
-
-> Can you help me pair MuseHand on Android without a Mac? First explain what devices and permissions you need, what each command does, and how to revoke access. Wait for my approval before making changes.
-
-SSH and ADB can give broad control over a computer and phone. Only use devices you control. Review each step, keep debugging off the public internet and never paste private keys, SDK tokens or pairing files into chat. Verify the linked Muse in MuseHand. Even if setup fails, revoke temporary SSH access, remove ADB authorizations and turn off any debugging you enabled.
-
-### Pairing file
-
-The pairing script lives in MuseDive for iPhone's repository,
-[github.com/notef-neighbor/musedive-iphone](https://github.com/notef-neighbor/musedive-iphone). It needs a Mac
-with Bluetooth and `swiftc` (Xcode or the Xcode Command Line Tools: `xcode-select --install`). In a clone of that
-repository:
-
-```sh
-git clone https://github.com/notef-neighbor/musedive-iphone.git && cd musedive-iphone
-bash Scripts/muse-pair.sh --token-file /path/to/sdk-token --out ~/muse-pairing-android.json
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Add the gadget in the Muse app when the script asks, then copy the file to the phone (for example
-`adb push ~/muse-pairing-android.json /sdcard/Download/`) and choose it in **Pair with Muse › Choose pairing file**.
-MuseHand checks it with Muse, keeps it encrypted with the Android Keystore and offers to delete the copy. Use a
-new file for this phone: reusing the iPhone's file makes the two phones keep pushing each other off Muse. Never
-commit or share the file; it holds Muse tokens.
+### 运行测试
 
-**Bluetooth (built, untested).** When the Muse app runs on another phone or tablet: paste your Muse SDK token,
-tap **Start Bluetooth pairing**, then add a gadget in the Muse app on the other device.
+```bash
+# 核心协议、指令和 Android 应用单元测试
+./gradlew :core:test :app:testDebugUnitTest
 
-## Tests
-
-```sh
-./gradlew test                       # protocol, commands, plans and cues on the JVM
-ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest   # on an emulator (android-35 image)
+# 需要已连接的测试设备或模拟器
+./gradlew :app:connectedDebugAndroidTest
 ```
 
-The instrumented tests turn on the accessibility service themselves and drive a debug-only test screen: reading
-texts and bounds, password fields, taps, typing Japanese and emoji, Enter, swipes, keys, screenshots, plans,
-opening apps and Home. Run them on an emulator, not on your own phone (they change accessibility settings).
+## 源码与许可
 
-## Layout
+[app](app/) 包含手机界面、无障碍服务和视觉处理，[core](core/) 实现指令和通信协议，[avatar](avatar/) 负责头像渲染。另见[设计说明](docs/DESIGN.md)。
 
-See [docs/STRUCTURE.md](docs/STRUCTURE.md).
-
-## License
-
-Apache License 2.0 ([LICENSE](LICENSE)). Parts are translated from Meta's Muse Gadget SDK; see [NOTICE](NOTICE)
-and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+本项目采用 [Apache License 2.0](LICENSE)。部分实现移植自 Meta 的 Muse Gadget SDK。版权归属、第三方库及模型许可见 [NOTICE](NOTICE) 和[第三方声明](THIRD_PARTY_NOTICES.md)。

@@ -1,0 +1,130 @@
+# MuseHand for Android
+
+**CN.12.2 · versionCode 142**　基于 MuseDive 的 Android 中文版，支持无障碍读屏、局部 OCR、轻量图标识别和 AI 操作边缘光效。保留应用 ID `gg.neighbor.musedive.cn` 和原配对标识。
+
+首次从 GitHub 构建前，在项目根目录用 Python 3 运行 `python tools/prepare_vosk.py`。脚本从 Alpha Cephei 获取中文离线语音模型并校验 SHA-256。离线构建可预先将原版 `vosk-model-small-cn-0.22.zip` 放到 `app/src/main/assets/vosk-cn.zip`，再运行同一命令校验。
+
+[简体中文](README.md) · [日本語](README.ja.md)
+
+Talk to Muse and let it use your Android phone. MuseHand registers the phone with your own Muse as a gadget
+("MuseDive Android") and carries out Muse's `phone.*` commands through an Android accessibility service: it reads
+the on-screen text, taps, swipes, types (Japanese and emoji included) and opens apps.
+
+**[Get MuseHand for Android on GitHub Releases](https://github.com/OGzkl/MuseHand/releases)** · [Design](docs/DESIGN.md) · [Tools](docs/API-REFERENCE.md)
+
+This independent community project requires your own Muse. No ESP32 board is needed. For same-phone registration use a Mac or a [Windows PC with BLE and USB](windows-relay/README.md). See [Pair with Muse](#pair-with-muse). The app is under development. Check the active screen before asking Muse to perform sensitive actions.
+
+**Privacy.** When requested, screen content, screenshots and voice input can be sent to your Muse on Meta's servers. The latest uploaded screen image stays in your Muse until replaced. Exclude sensitive apps in Details. Pause in the notification or disable MuseHand in Android accessibility settings to stop control. Keep pairing files and SDK tokens private.
+
+## Build from source
+
+For the animated avatar, install Android NDK 27.2.12479018 and see [avatar](avatar/README.md). The debug APK and the published APK have different signing keys. Switching between them requires a fresh install and pairing.
+
+Requirements: JDK 17 or newer (`JAVA_HOME` set, or `java` on `PATH`), Android SDK with platform android-36
+(`local.properties` with `sdk.dir=…`, or `ANDROID_HOME`).
+
+```sh
+./gradlew test assembleDebug
+```
+
+The APK is `app/build/outputs/apk/debug/app-debug.apk`. The wrapper downloads its pinned Gradle version; dependency
+versions are pinned in `gradle/libs.versions.toml`.
+
+## Install
+
+For the signed build, download the APK from Releases, compare its SHA-256 against the release checksum, then open the APK on your phone. The following debug instructions are for developers.
+
+Android 8.0 (API 26) or later. Screenshots for Muse need Android 11, the keyboard-independent typing method
+Android 13.
+
+- With a USB cable and developer options on: `adb install -r app/build/outputs/apk/debug/app-debug.apk`.
+- Or copy the APK to the phone and open it (allow "Install unknown apps" for the file manager when asked).
+
+On Android 13 and later, an app installed outside Google Play cannot turn on its accessibility service until you
+allow it: Settings › Apps › MuseHand › ⋮ › **Allow restricted settings**. The setup screen says so at that step.
+
+## Set up (in the app)
+
+1. **Welcome**.
+2. **What MuseHand reads, and why**: read it and tap **Agree** (nothing is turned on before this).
+3. **Accessibility**: turn on MuseHand in Settings › Accessibility.
+4. **Microphone** and 5. **Notifications**: allow both.
+6. **Keep running in the background**: choose "Don't optimise" / "Unrestricted" for MuseHand.
+7. **Pair with Muse** (next section).
+8. **Your Muse avatar**. Tap Muse to talk or hold to hide without disconnecting. Drag to either side to
+   leave just the face visible. Tap the face to restore it. The **MUSE** Quick Settings tile and the home
+   screen switch show or hide Muse without starting the microphone. You can also talk using the notification,
+   the optional accessibility shortcut or the digital assistant.
+9. **Start**: the link starts and stays on, with a notification showing its state, **Talk**, **Pause** and
+   **Quit** (and **Stop** while Muse is working).
+
+Press the talk button, speak, and Muse acts on the phone; the screen you are on stays as it is. When Muse finishes
+you get "Muse" with its last answer, or "Done ✓". **Details** shows each setup item, the pairing, the last
+commands (name, result and how long each took; never screen text) and the list of apps MuseHand must never read or touch.
+
+New voice requests share one dedicated Muse side chat on this installation. Restarting the app or reconnecting keeps the same chat. Clearing app data or reinstalling starts a new one. Existing main chat messages stay where they are.
+
+**PayPay** — When MuseHand detects a PayPay window, it turns off its own accessibility service and stops the link. If PayPay still shows a restriction, reopen it. After payment, tap the notification or go to Settings → Accessibility → MuseHand to turn it back on.
+
+## Pair with Muse
+
+### Muse Pair QR (0.1.2+)
+
+1. Choose Mac or Windows in MuseHand. On your computer open Muse Pair for [Mac](https://museearth.ai/download/muse-pair) or [Windows](https://museearth.ai/download/muse-pair-windows) with Bluetooth enabled.
+2. Enter your [SDK token](https://gadgets.muse.ai/settings/sdk-tokens) in Muse Pair. In Muse → Settings → Devices, add the device shown by Muse Pair.
+3. Scan the private code in MuseHand with Google Play services. Never share or capture it. Android hardware verification is pending.
+
+For the following methods choose **USB, Bluetooth or pairing file**.
+
+**Muse on this phone.** Connect by USB and follow the [Windows relay guide (中文)](windows-relay/README.md) or [Mac relay instructions](mac-relay/README.md). Both require Bluetooth. Enter the SDK token only on the phone.
+
+### Other SSH setups: ask Muse about your setup (advanced)
+
+One user reported pairing without a Mac after giving Muse SSH and Android Debug Bridge (ADB) access. We have not reproduced this. The host, connection method and commands are unknown. This is not a built-in pairing mode or a confirmed phone-only setup.
+
+Start by asking Muse **without granting access**:
+
+> Can you help me pair MuseHand on Android without a Mac? First explain what devices and permissions you need, what each command does, and how to revoke access. Wait for my approval before making changes.
+
+SSH and ADB can give broad control over a computer and phone. Only use devices you control. Review each step, keep debugging off the public internet and never paste private keys, SDK tokens or pairing files into chat. Verify the linked Muse in MuseHand. Even if setup fails, revoke temporary SSH access, remove ADB authorizations and turn off any debugging you enabled.
+
+### Pairing file
+
+The pairing script lives in MuseDive for iPhone's repository,
+[github.com/notef-neighbor/musedive-iphone](https://github.com/notef-neighbor/musedive-iphone). It needs a Mac
+with Bluetooth and `swiftc` (Xcode or the Xcode Command Line Tools: `xcode-select --install`). In a clone of that
+repository:
+
+```sh
+git clone https://github.com/notef-neighbor/musedive-iphone.git && cd musedive-iphone
+bash Scripts/muse-pair.sh --token-file /path/to/sdk-token --out ~/muse-pairing-android.json
+```
+
+Add the gadget in the Muse app when the script asks, then copy the file to the phone (for example
+`adb push ~/muse-pairing-android.json /sdcard/Download/`) and choose it in **Pair with Muse › Choose pairing file**.
+MuseHand checks it with Muse, keeps it encrypted with the Android Keystore and offers to delete the copy. Use a
+new file for this phone: reusing the iPhone's file makes the two phones keep pushing each other off Muse. Never
+commit or share the file; it holds Muse tokens.
+
+**Bluetooth (built, untested).** When the Muse app runs on another phone or tablet: paste your Muse SDK token,
+tap **Start Bluetooth pairing**, then add a gadget in the Muse app on the other device.
+
+## Tests
+
+```sh
+./gradlew test                       # protocol, commands, plans and cues on the JVM
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest   # on an emulator (android-35 image)
+```
+
+The instrumented tests turn on the accessibility service themselves and drive a debug-only test screen: reading
+texts and bounds, password fields, taps, typing Japanese and emoji, Enter, swipes, keys, screenshots, plans,
+opening apps and Home. Run them on an emulator, not on your own phone (they change accessibility settings).
+
+## Layout
+
+See [docs/STRUCTURE.md](docs/STRUCTURE.md).
+
+## License
+
+Apache License 2.0 ([LICENSE](LICENSE)). Parts are translated from Meta's Muse Gadget SDK; see [NOTICE](NOTICE)
+and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
