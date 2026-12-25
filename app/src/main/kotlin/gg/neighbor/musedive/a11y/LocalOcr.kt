@@ -28,6 +28,11 @@ internal object LocalOcr {
         warm = null
     }
 
+    /** Initialize lazily in parallel with screenshot acquisition, without feeding dummy images. */
+    @Synchronized fun prepare() {
+        if (warm == null) runCatching { release(acquire()) }
+    }
+
     @Synchronized private fun acquire(): TextRecognizer {
         val cached = warm
         warm = null

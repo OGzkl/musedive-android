@@ -65,6 +65,9 @@ class AccessibilityPhone(context: Context) : PhoneActions {
         kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { events.first { it > after } }
     }
     override fun displaySizeDp(): Point = display.sizeDp()
+    override fun matchesFocus(item: ScreenItem, field: TextField): Boolean =
+        item.ref != null && service?.let { TextEntry(it).current(field) } == item.ref
+    override fun transientMessages(pkg: String) = service?.messages?.read(pkg, SystemClock.uptimeMillis()).orEmpty()
     override fun activePackage(): String? = service?.cachedWindowState()?.activePackage
     override fun foregroundMatches(pkg: String) = service?.foregroundMatches(pkg) == true
 
@@ -140,6 +143,8 @@ class AccessibilityPhone(context: Context) : PhoneActions {
 
     override suspend fun launcherApps(): List<LauncherApp> = withContext(Dispatchers.Default) { launcher.apps() }
     override suspend fun launch(app: LauncherApp): Boolean = AppLauncher(service ?: return false).launch(app)
+    override suspend fun openRoute(route: gg.neighbor.musedive.core.command.DirectRoute, uri: String): Boolean =
+        AppLauncher(service ?: return false).openRoute(route, uri)
     override suspend fun openPage(page: gg.neighbor.musedive.core.command.SystemPage): Boolean = AppLauncher(service ?: return false).openSystemPage(page)
     override fun homePackages(): Set<String> = launcher.homePackages()
 

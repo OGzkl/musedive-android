@@ -21,64 +21,60 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CursorTest {
-    @Test fun edgeTapRestoresAndLongPressHidesWithoutTalking() {
+    @Test fun connectedWorkThenDockAndHide() {
         AccessibilityCommandsTest.enableService()
-        val inst = InstrumentationRegistry.getInstrumentation()
         val service = checkNotNull(PilotAccessibilityService.current)
-        val prefs = service.museDive.prefs
-        val original = prefs.showAvatar.value
         val idle = gg.neighbor.musedive.core.cue.TalkPhase.IDLE
-        lateinit var face: gg.neighbor.musedive.a11y.MuseCompanion
-        fun touch(action: Int, x: Float) = inst.runOnMainSync {
-            val now = SystemClock.uptimeMillis()
-            val e = android.view.MotionEvent.obtain(now, now, action, x, 40f, 0)
-            face.dispatchTouchEvent(e)
-            e.recycle()
-        }
-        inst.runOnMainSync {
-            prefs.setAvatar(true)
-            face = gg.neighbor.musedive.a11y.MuseCompanion(service)
-            face.update(true, true, idle, false)
-        }
-        try {
-            SystemClock.sleep(300)
-            val normal = face.width
-            touch(0, 20f)
-            touch(2, 1200f)
-            touch(1, 1200f)
-            SystemClock.sleep(300)
-            assertTrue(face.width in 1 until normal)
-            touch(0, 30f)
-            touch(1, 30f)
-            SystemClock.sleep(300)
-            assertEquals(normal, face.width)
-            touch(0, 30f)
-            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 300L)
-            touch(1, 30f)
-            assertFalse(prefs.showAvatar.value)
-            assertEquals(idle, service.museDive.status.talk.value)
-            assertFalse(gg.neighbor.musedive.link.MuseLinkService.running.value)
-        } finally {
-            inst.runOnMainSync { face.hide(); prefs.setAvatar(original) }
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            var ready = false
+            val face = gg.neighbor.musedive.a11y.MuseCompanion(service) { ready }
+            try {
+                face.update(true, idle, true)
+                assertFalse(face.isAttachedToWindow)
+                ready = true
+                for (phase in gg.neighbor.musedive.core.cue.TalkPhase.values()) {
+                    face.update(true, phase, false)
+                    assertFalse(face.isAttachedToWindow)
+                }
+                face.update(true, idle, true)
+                assertTrue(face.isAttachedToWindow)
+                val normal = face.layoutParams.width
+                service.museDive.journal.dock.value = true
+                face.update(true, idle, false)
+                assertTrue(face.isAttachedToWindow)
+                assertTrue(face.layoutParams.width in 1 until normal)
+                assertTrue(face.performLongClick())
+                service.museDive.journal.dock.value = false
+                face.update(true, idle, false)
+                assertFalse(face.isAttachedToWindow)
+            } finally {
+                service.museDive.journal.dock.value = false
+                face.update(false, idle, false)
+                face.hide()
+            }
         }
     }
 
-    @Test fun companionExpandsForShortcutAndLetsWorkThrough() {
+    @Test fun companionRemainsTouchableForTakeover() {
         AccessibilityCommandsTest.enableService()
         val inst = InstrumentationRegistry.getInstrumentation()
         val service = checkNotNull(PilotAccessibilityService.current)
         ActivityScenario.launch(TestTargetActivity::class.java).use {
             lateinit var face: gg.neighbor.musedive.a11y.MuseCompanion
             inst.runOnMainSync {
-                face = gg.neighbor.musedive.a11y.MuseCompanion(service)
-                face.update(true, false, gg.neighbor.musedive.core.cue.TalkPhase.IDLE, false)
+                face = gg.neighbor.musedive.a11y.MuseCompanion(service) { true }
+                face.update(false, gg.neighbor.musedive.core.cue.TalkPhase.IDLE, false)
                 assertFalse(face.isAttachedToWindow)
-                face.update(true, true, gg.neighbor.musedive.core.cue.TalkPhase.IDLE, false)
+                face.update(true, gg.neighbor.musedive.core.cue.TalkPhase.IDLE, true)
             }
             try {
                 SystemClock.sleep(450)
                 val small = face.width
-                assertEquals((84 * face.resources.displayMetrics.density).toInt(), small)
+                val metrics = face.resources.displayMetrics
+                val display = DisplayInfo(service).sizePx()
+                val diameter = gg.neighbor.musedive.ui.theme.AdaptiveLayout.overlayDp(
+                    minOf(display.x, display.y) / metrics.density, true)
+                assertEquals((diameter * metrics.density).toInt(), small)
                 inst.runOnMainSync {
                     val frame = Bitmap.createBitmap(small, small, Bitmap.Config.ARGB_8888)
                     val canvas = android.graphics.Canvas(frame)
@@ -89,14 +85,14 @@ class CursorTest {
                         assertEquals(0, Color.alpha(frame.getPixel(0, 0)))
                     }
                     frame.recycle()
-                    face.update(true, false, gg.neighbor.musedive.core.cue.TalkPhase.LISTENING, true)
+                    face.update(true, gg.neighbor.musedive.core.cue.TalkPhase.LISTENING, true)
                 }
                 SystemClock.sleep(650)
-                assertTrue(face.width > small)
+                assertEquals(small, face.width)
                 assertTrue((face.layoutParams as android.view.WindowManager.LayoutParams).flags and
-                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE != 0)
+                    android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE == 0)
                 inst.runOnMainSync {
-                    face.update(false, true, gg.neighbor.musedive.core.cue.TalkPhase.LISTENING, false)
+                    face.update(false, gg.neighbor.musedive.core.cue.TalkPhase.LISTENING, false)
                     assertFalse(face.isAttachedToWindow)
                 }
             } finally { inst.runOnMainSync { face.hide() } }
@@ -139,8 +135,10 @@ class CursorTest {
                 val shot = checkNotNull(ui.takeScreenshot())
                 val bitmap = shot.copy(Bitmap.Config.ARGB_8888, false)
                 shot.recycle()
-                val count = (2..20).count { offset ->
-                    val c = bitmap.getPixel(pos[0] + (offset * density * .5).toInt(), pos[1] + (offset * density).toInt())
+                val count = (0 until 24).count { sample ->
+                    val angle = sample * Math.PI / 12
+                    val c = bitmap.getPixel(pos[0] + (13 * density * kotlin.math.cos(angle)).toInt(),
+                        pos[1] + (13 * density * kotlin.math.sin(angle)).toInt())
                     Color.red(c) > 200 && Color.green(c) in 45..145 && Color.blue(c) < 100
                 }
                 bitmap.recycle()

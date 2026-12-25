@@ -1,15 +1,21 @@
 package gg.neighbor.musedive.ui
 
 import android.content.Intent
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import gg.neighbor.musedive.ChatLine
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -33,6 +39,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import gg.neighbor.musedive.link.MuseLinkService
+import gg.neighbor.musedive.link.HomeMotion
 import gg.neighbor.musedive.museDive
 import gg.neighbor.musedive.talk.TalkTrigger
 import gg.neighbor.musedive.ui.home.*
@@ -65,26 +72,30 @@ fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, on
         delay(3000)
         app.status.banner.compareAndSet(shown, null)
     }
-    val resident by app.prefs.showAvatar.collectAsState()
-    val taskAvatar by app.prefs.showTaskAvatar.collectAsState()
-    val heard by app.status.heard.collectAsState()
-    val reply by app.status.reply.collectAsState()
+    val saved by app.chat.lines.collectAsState()
+    val history = if (setup.agreed && setup.paired) saved else emptyList()
+    val intro by app.motion.home.collectAsState(initial = HomeMotion.Waiting)
+    val name by app.pairing.portrait.displayName.collectAsState()
+    val end by app.journal.end.collectAsState()
     val portrait by app.pairing.portrait.face.collectAsState()
     val draft by app.status.draft.collectAsState()
     val textInFlight by app.status.textInFlight.collectAsState()
     LaunchedEffect(setup.paired) { if (!setup.paired) app.status.draft.value = "" }
     val ready = running && setup.essentials && !policy.paused && !working &&
         link == gg.neighbor.musedive.AppStatus.Link.Ready && phase == gg.neighbor.musedive.core.cue.TalkPhase.IDLE
-    HomePanel(home, banner, { app.status.banner.value = null }, onDetails, resident = resident, portrait = portrait,
+    HomePanel(home, banner, { app.status.banner.value = null }, onDetails, portrait = portrait, motion = intro.clip,
+        pendingWelcome = intro.pending,
+        name = name ?: "Muse", history = history,
+        clearHistory = { app.chat.clear(); app.journal.newTurn() },
+        outcome = end?.takeIf { it == gg.neighbor.musedive.cue.TaskEnd.INTERRUPTED && history.lastOrNull()?.notice != true }
+            ?.let { stringResource(it.message) }.orEmpty(),
         textInFlight = textInFlight,
-        taskAvatar = taskAvatar, toggleTaskAvatar = { app.prefs.setTaskAvatar(!taskAvatar) },
         composer = if (ready || textInFlight) ({
             MessageBar(draft, ready && !textInFlight, { app.status.draft.value = it }, {
                 if (MuseLinkService.instance?.talk?.sendText() != true)
                     android.widget.Toast.makeText(context, R.string.text_busy, android.widget.Toast.LENGTH_SHORT).show()
             }, if (setup.microphone) ({ TalkTrigger.press(context) }) else null)
         }) else null,
-        quit = { MuseLinkService.quit(context) }, toggle = { app.prefs.setAvatar(!resident) }, transcript = heard, reply = reply,
         press = {
         when (home.primary) {
             Primary.TALK, Primary.SEND -> TalkTrigger.press(context)
@@ -98,7 +109,7 @@ fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, on
 }
 
 @Composable
-private fun MessageBar(value: String, enabled: Boolean, edit: (String) -> Unit, send: () -> Unit, voice: (() -> Unit)?) {
+internal fun MessageBar(value: String, enabled: Boolean, edit: (String) -> Unit, send: () -> Unit, voice: (() -> Unit)?) {
     val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val submit = {
         if (enabled && value.isNotBlank()) {
@@ -116,8 +127,9 @@ private fun MessageBar(value: String, enabled: Boolean, edit: (String) -> Unit, 
                 imeAction = androidx.compose.ui.text.input.ImeAction.Send),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { submit() }),
         )
-        if (enabled && value.isEmpty() && voice != null) Key(stringResource(R.string.action_talk), voice, fill = Signal.hero)
-        else Key(stringResource(R.string.home_send), submit, fill = Signal.hero, enabled = enabled && value.isNotBlank())
+        val action = Modifier.widthIn(max = (LocalLayout.current.chatWidth * .36f).coerceAtLeast(48.dp))
+        if (enabled && value.isEmpty() && voice != null) Key(stringResource(R.string.action_talk), voice, action, fill = Signal.hero)
+        else Key(stringResource(R.string.home_send), submit, action, fill = Signal.hero, enabled = enabled && value.isNotBlank())
     }
 }
 
@@ -126,75 +138,132 @@ internal fun HomePanel(home: HomeModel, banner: Finish?, dismiss: () -> Unit, de
     composer: (@Composable () -> Unit)? = null,
     shortcuts: (@Composable () -> Unit)? = null,
     textInFlight: Boolean = false,
-    resident: Boolean = true, toggle: () -> Unit = {}, transcript: String = "", quit: () -> Unit = {}, reply: String = "", portrait: android.graphics.Bitmap? = null,
-    taskAvatar: Boolean = true, toggleTaskAvatar: (() -> Unit)? = null,
+    pendingWelcome: Boolean = false,
+    motion: java.io.File? = null, name: String = "Muse", outcome: String = "",
+    history: List<ChatLine> = emptyList(), clearHistory: (() -> Unit)? = null,
+    transcript: String = "", reply: String = "", portrait: android.graphics.Bitmap? = null,
 ) {
-    val waiting = !textInFlight && (composer != null || (home.primary == Primary.TALK && !home.talking))
+    val layout = LocalLayout.current
     val palette = LocalPalette.current
     val ink = palette.ink
     val label = stringResource(home.primary.label)
-    val chatting = transcript.isNotBlank() || reply.isNotBlank()
+    val messages = remember(history, transcript, reply, outcome) {
+        history + listOf(ChatLine("user", 0, true, transcript), ChatLine("reply", 0, false, reply),
+            ChatLine("result", 0, false, outcome, true)).filter { it.text.isNotBlank() }
+    }
+    val entered = messages.isNotEmpty()
+    val move = remember { Animatable(if (entered) 1f else 0f) }
+    LaunchedEffect(entered) {
+        move.animateTo(if (entered) 1f else 0f, tween(if (entered) 820 else 460, easing = FastOutSlowInEasing))
+    }
+    val greeting = !entered && motion?.name?.startsWith("waking-") == true && home.primary != Primary.STOP && !home.talking
+    val phaseLabel = if (composer != null && !textInFlight) R.string.home_phase_ready else home.phase
+    val ready = phaseLabel == R.string.home_phase_ready && !home.talking && home.primary != Primary.STOP
+    val waiting = pendingWelcome && ready && !entered && !greeting
+    // 0 = welcome, 1 = invisible text at the handover, 2 = ready.
+    var firstFrame by remember { mutableStateOf<java.io.File?>(null) }
+    LaunchedEffect(motion) { if (motion == null) firstFrame = null }
+    val transition = remember { Animatable(if (greeting || waiting) 1f else 2f) }
+    val entrance = remember { Animatable(0f) }
+    LaunchedEffect(greeting, ready, waiting, if (greeting) motion else null) {
+        when {
+            waiting -> transition.snapTo(1f)
+            greeting -> {
+                transition.snapTo(0f)
+                entrance.snapTo(0f)
+                // A missing video surface must never prevent a text-only greeting.
+                kotlinx.coroutines.withTimeoutOrNull(650L) { snapshotFlow { firstFrame }.first { it == motion } }
+                entrance.animateTo(1f, tween(820, delayMillis = 160, easing = FastOutSlowInEasing))
+            }
+            !ready -> transition.snapTo(2f)
+            transition.value < 2f -> {
+                transition.animateTo(1f, tween(650, easing = FastOutSlowInEasing))
+                transition.animateTo(2f, tween(900, easing = FastOutSlowInEasing))
+            }
+        }
+    }
+    val welcoming = greeting || (ready && transition.value < 1f)
+    if (gg.neighbor.musedive.BuildConfig.DEBUG) {
+        val stage = when {
+            entered || !ready -> "inactive"
+            waiting -> "waiting"
+            welcoming -> "welcome"
+            else -> "ready"
+        }
+        LaunchedEffect(stage) { android.util.Log.d("MHIntro", stage) }
+    }
+    val lift = move.value
+    val showIntro = welcoming || ready || (entered && lift < 1f)
     Box(Modifier.fillMaxSize().background(palette.paper), Alignment.TopCenter) {
-        Column(Modifier.widthIn(max = 480.dp).fillMaxSize().padding(horizontal = Space.side, vertical = Space.l),
+        Column(Modifier.widthIn(max = layout.chatWidth).fillMaxSize().padding(horizontal = layout.gutter, vertical = layout.vertical),
             horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            if (layout.height >= 220f || composer == null) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("MuseHand", Modifier.weight(1f), style = MuseType.phase, color = ink, maxLines = 1)
+                if (history.isNotEmpty() && clearHistory != null && !textInFlight && !home.talking && home.primary != Primary.STOP)
+                    ClearChat(clearHistory)
                 shortcuts?.invoke()
                 Spacer(Modifier.width(Space.s))
                 Key(stringResource(R.string.home_details), details)
             }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                val scroll = rememberScrollState()
-                LaunchedEffect(transcript, reply) { if (chatting) scroll.scrollTo(scroll.maxValue) }
-                val limit = maxWidth * .86f
-                Column(Modifier.fillMaxWidth().verticalScroll(scroll), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val tap = !textInFlight && (home.primary == Primary.TALK || home.primary == Primary.SEND)
-                    val portraitModifier = Modifier.size(if (chatting) 88.dp else 164.dp)
-                        .then(if (tap) Modifier.clickable(onClickLabel = label, onClick = press) else Modifier)
-                    if (portrait == null) Sprout(home.look.mode, portraitModifier)
-                    else androidx.compose.foundation.Image(portrait.asImageBitmap(), null, portraitModifier.clip(CircleShape))
-                    Text(stringResource(if (composer != null && !textInFlight) R.string.home_phase_ready else home.phase), Modifier.padding(Space.l)
-                        .semantics { liveRegion = LiveRegionMode.Polite }, color = ink,
-                        style = if (chatting) MuseType.headline else MuseType.phase, textAlign = TextAlign.Center)
-                    if (home.talking) Meter(home.look, ink)
-                    for ((mine, message) in listOf(true to transcript, false to reply)) {
-                        if (message.isBlank()) continue
-                        Column(Modifier.align(if (mine) Alignment.End else Alignment.Start)
-                            .widthIn(max = limit).padding(vertical = Space.s)) {
-                            if (!mine) Text("Muse", Modifier.padding(start = Space.m, bottom = Space.xs),
-                                style = MuseType.small, color = palette.ink2)
-                            Text(message, Modifier.background(if (mine) palette.ink else palette.surface,
-                                RoundedCornerShape(22.dp, 22.dp, if (mine) 5.dp else 22.dp, if (mine) 22.dp else 5.dp))
-                                .padding(horizontal = Space.l, vertical = Space.m),
-                                style = MuseType.body, color = if (mine) palette.paper else ink)
+            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                val geometry = layout.portrait(maxWidth.value, maxHeight.value)
+                val renderSize = layout.portraitSize(maxWidth.value).dp
+                val large = geometry.large.dp
+                val small = geometry.small.dp
+                val top = geometry.top.dp
+                val diameter = large - (large - small) * lift
+                val limit = maxWidth * layout.bubbleFraction
+                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Spacer(Modifier.height(top * (1f - lift) + minOf(top, 12.dp) * lift))
+                    val tap = home.primary == Primary.STOP || !textInFlight && (home.primary == Primary.TALK || home.primary == Primary.SEND)
+                    AvatarButton(Modifier.size(diameter), label, tap, press, renderSize) {
+                        androidx.compose.animation.Crossfade(portrait, Modifier.fillMaxSize(),
+                            animationSpec = tween(500), label = "portrait") { face ->
+                            if (face == null) Sprout(home.look.mode, Modifier.fillMaxSize())
+                            else androidx.compose.foundation.Image(face.asImageBitmap(), null, Modifier.fillMaxSize().clip(CircleShape))
                         }
+                        if (motion != null) androidx.compose.ui.viewinterop.AndroidView(
+                            factory = { context -> MotionView(context, onStarted = { file ->
+                                firstFrame = file
+                                context.museDive.motion.started(file)
+                            }, onFinished = context.museDive.motion::finished) }, modifier = Modifier.fillMaxSize().clip(CircleShape),
+                            update = { it.show(motion) })
                     }
+                    if (waiting) {
+                        Spacer(Modifier.height((layout.introSp + 8).dp * 2 + layout.vertical * 2))
+                    } else if (showIntro && lift < 1f) {
+                        Text(if (welcoming) stringResource(R.string.muse_welcome, name) else stringResource(R.string.home_phase_ready),
+                            Modifier.layout { measurable, constraints ->
+                                val text = measurable.measure(constraints)
+                                layout(text.width, (text.height * (1f - lift)).toInt()) { text.place(0, 0) }
+                            }.graphicsLayer {
+                                val reveal = if (welcoming) entrance.value else 1f
+                                translationY = (1f - reveal) * 6.dp.toPx()
+                                alpha = reveal * (if (greeting) 1f else kotlin.math.abs(transition.value - 1f)) *
+                                    (1f - lift * 1.6f).coerceAtLeast(0f)
+                            }.padding(horizontal = Space.s, vertical = layout.vertical)
+                                .semantics { liveRegion = LiveRegionMode.Polite },
+                            color = ink, minLines = 2,
+                            style = MuseType.phase.copy(fontSize = layout.introSp.sp, lineHeight = (layout.introSp + 8).sp),
+                            textAlign = TextAlign.Center)
+                    } else if (!ready) {
+                        Text(stringResource(phaseLabel), Modifier.padding(Space.l)
+                            .semantics { liveRegion = LiveRegionMode.Polite }, color = ink,
+                            style = if (entered) MuseType.headline else MuseType.phase, textAlign = TextAlign.Center)
+                    }
+                    if (home.talking) Meter(home.look, ink)
+                    if (entered) ChatTimeline(messages, name, limit, Modifier.fillMaxWidth().weight(1f))
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(vertical = Space.m),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-                Key(onClick = toggle, modifier = Modifier.weight(1f)) {
-                    Lamp(Signal.done, resident)
-                    Spacer(Modifier.width(Space.s))
-                    Text(stringResource(if (resident) R.string.avatar_hide else R.string.avatar_show),
-                        color = ink, style = MuseType.keySmall)
-                }
-                if (waiting) Key(stringResource(R.string.action_stop), quit)
-                if (composer != null && home.primary == Primary.STOP) Key(label, press, fill = Signal.stop)
-            }
-            if (!resident && toggleTaskAvatar != null) {
-                Key(onClick = toggleTaskAvatar, modifier = Modifier.fillMaxWidth()) {
-                    Lamp(Signal.done, taskAvatar)
-                    Text(if (taskAvatar) "任务时显示角色 · 已开启" else "任务时显示角色 · 已关闭",
-                        color = ink, style = MuseType.keySmall)
-                }
-            }
-            if (composer != null) composer()
-            else if (!textInFlight || home.primary == Primary.STOP) Key(label, press, Modifier.fillMaxWidth().heightIn(min = 60.dp),
-                fill = if (home.primary == Primary.STOP) Signal.stop else Signal.hero, style = MuseType.phase)
+            if (home.primary == Primary.STOP) {
+                Text(stringResource(R.string.task_stop_hint), style = MuseType.note, color = palette.ink2,
+                    modifier = Modifier.padding(vertical = layout.vertical), textAlign = TextAlign.Center)
+            } else if (composer != null) composer()
+            else if (!textInFlight) Key(label, press, Modifier.fillMaxWidth().heightIn(min = layout.actionHeight),
+                fill = Signal.hero, style = MuseType.phase)
         }
         if (banner != null) {
-            Row(Modifier.widthIn(max = 480.dp).fillMaxWidth().background(palette.surface)
+            Row(Modifier.widthIn(max = layout.chatWidth).fillMaxWidth().background(palette.surface)
                 .clickable(onClickLabel = stringResource(R.string.home_banner_close), onClick = dismiss)
                 .semantics { liveRegion = LiveRegionMode.Polite }.padding(Space.l),
                 horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) {

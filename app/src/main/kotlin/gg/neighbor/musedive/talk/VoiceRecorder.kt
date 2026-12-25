@@ -68,9 +68,16 @@ class VoiceRecorder(private val context: Context) {
             runCatching { recorder.stop() }
             recorder.release()
         }
-        val pcm = ShortArray(kept.sumOf { it.size })
+        // Preserve internal pauses, but don't upload seconds of trailing room noise.
+        val trim = (detector.trailingSilence - rate / 3).coerceAtLeast(0)
+        val pcm = ShortArray(kept.sumOf { it.size } - trim)
         var at = 0
-        kept.forEach { it.copyInto(pcm, at); at += it.size }
+        for (chunk in kept) {
+            if (at == pcm.size) break
+            val count = minOf(chunk.size, pcm.size - at)
+            chunk.copyInto(pcm, at, 0, count)
+            at += count
+        }
         Note(pcm, detector.heardSpeech || (finish && pcm.isNotEmpty()))
     }
 

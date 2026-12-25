@@ -62,14 +62,15 @@ class TalkController(
         status.textInFlight.value = true
         status.draft.compareAndSet(draft, "")
         status.talk.value = TalkPhase.SENDING
-        status.heard.value = message
-        status.reply.value = ""
+        app.journal.newTurn()
+        app.chat.add(message, mine = true)
         turn = scope.launch {
             var accepted = false
             try {
                 val chat = app.prefs.voiceChat() ?: return@launch tell(R.string.text_failed)
+                status.trace.tasks.submit(android.os.SystemClock.uptimeMillis())
                 val result = VoiceTurn(live, {}, { answer ->
-                    status.reply.value = listOf(status.reply.value, answer).filter { it.isNotBlank() }.joinToString("\n")
+                    if (app.pairing.paired.value && app.prefs.agreed.value) app.chat.add(answer)
                     onReply(answer)
                     status.talk.value = TalkPhase.ANSWERING
                 }, onAccepted = {
@@ -82,7 +83,10 @@ class TalkController(
             } catch (_: Exception) {
                 tell(R.string.text_failed)
             } finally {
-                if (!accepted && app.pairing.paired.value) status.draft.compareAndSet("", draft)
+                if (!accepted && app.pairing.paired.value && app.prefs.agreed.value) {
+                    status.draft.compareAndSet("", draft)
+                    app.chat.add(context.getString(R.string.text_failed), notice = true)
+                }
                 status.talk.value = TalkPhase.IDLE
                 status.textInFlight.value = false
             }
@@ -132,7 +136,8 @@ class TalkController(
         audio.abandonAudioFocusRequest(listenFocus)
         if (!note.heardSpeech) return tell(R.string.talk_nothing_heard)
         status.talk.value = TalkPhase.SENDING
-        status.heard.value = ""
+        app.journal.newTurn()
+        val transcriptId = java.util.UUID.randomUUID().toString()
         if (!valid()) return
 
         val live = withTimeoutOrNull(CONNECT_WAIT_MS) {
@@ -143,14 +148,15 @@ class TalkController(
         if (live == null || node == null) return tell(R.string.talk_not_connected)
         val chat = app.prefs.voiceChat() ?: return tell(R.string.talk_failed)
         if (!valid()) return
+        status.trace.tasks.submit(android.os.SystemClock.uptimeMillis())
         val outcome = VoiceTurn(
             session = live,
             onHeard = { heard ->
-                status.heard.value = heard
+                if (valid()) app.chat.add(heard, mine = true, id = transcriptId)
                 if (turns.get() == id && status.talk.value == TalkPhase.SENDING) status.talk.value = TalkPhase.THINKING
             },
             onReply = { text ->
-                status.reply.value = text
+                if (valid()) app.chat.add(text)
                 onReply(text)
                 if (turns.get() == id) status.talk.value = TalkPhase.ANSWERING
                 scope.launch { speaker.speak(text) }

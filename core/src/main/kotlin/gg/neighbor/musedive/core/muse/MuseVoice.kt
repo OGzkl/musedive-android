@@ -166,6 +166,9 @@ class VoiceEndDetector(private val rate: Int) {
     private var noise: Double? = null
     private var candidateSamples = 0
     private var quietSamples = 0
+    private var resumed = false
+    private var afterPause = false
+    val trailingSilence get() = quietSamples
     private var totalSamples = 0
 
     fun feed(samples: ShortArray): Boolean {
@@ -175,24 +178,28 @@ class VoiceEndDetector(private val rate: Int) {
         val threshold = ((noise ?: 0.0) * 2.0).coerceIn(MIN_LEVEL, MAX_LEVEL)
         if (level >= threshold) {
             // One loud 100 ms block may just be the owner tapping the phone.
+            if (heardSpeech && quietSamples >= rate * 0.8) afterPause = true
             candidateSamples += samples.size
+            if (afterPause && candidateSamples >= rate / 5) resumed = true
             if (candidateSamples >= rate / 5) heardSpeech = true
             quietSamples = 0
         } else if (heardSpeech) {
             // Freeze the background estimate during speech so a pause cannot lower the threshold.
+            candidateSamples = 0
             quietSamples += samples.size
         } else {
             candidateSamples = 0
             // Only learn from quieter blocks, without a calibration delay before the first word.
             noise = noise?.let { it * 0.9 + level * 0.1 } ?: level
         }
-        return totalSamples >= rate * MAX_SECONDS || quietSamples >= rate * QUIET_SECONDS
+        return totalSamples >= rate * MAX_SECONDS || quietSamples >= rate * (if (resumed) RESUMED_SECONDS else QUIET_SECONDS)
     }
 
     companion object {
         private const val MIN_LEVEL = 220.0
         private const val MAX_LEVEL = 700.0
-        const val QUIET_SECONDS = 1.2
-        const val MAX_SECONDS = 20.0
+        const val QUIET_SECONDS = 2.5
+        const val RESUMED_SECONDS = 3.2
+        const val MAX_SECONDS = 30.0
     }
 }

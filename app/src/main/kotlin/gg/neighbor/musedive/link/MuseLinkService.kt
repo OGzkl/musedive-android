@@ -27,6 +27,7 @@ import gg.neighbor.musedive.core.link.GadgetTools
 import gg.neighbor.musedive.core.link.LinkState
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.cue.WorkNotifier
+import gg.neighbor.musedive.cue.TaskEnd
 import gg.neighbor.musedive.museDive
 import gg.neighbor.musedive.talk.TalkController
 import kotlinx.coroutines.CoroutineScope
@@ -83,7 +84,7 @@ class MuseLinkService : Service() {
             listener = work,
             trace = app.status.trace,
             gate = app.actionGate,
-            onHandoff = { app.prefs.setPaused(true) },
+            onHandoff = { work.stopped(TaskEnd.HANDOFF); app.prefs.setPaused(true) },
         )
         talk = TalkController(this, scope, { connection?.session }, { connection?.record?.nodeId }, work::replied)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
@@ -93,8 +94,9 @@ class MuseLinkService : Service() {
                 .distinctUntilChanged()
                 .collect { paused ->
                     if (paused) {
+                        dispatcher.requireResync()
                         dispatcher.stopAll()
-                        work.stopped()
+                        work.stopped(TaskEnd.PAUSE)
                     }
                 }
         }
@@ -147,6 +149,7 @@ class MuseLinkService : Service() {
                 work.stopped()
             }
             ACTION_QUIT -> {
+                work.stopped(TaskEnd.EXIT)
                 app.prefs.shouldRun = false
                 stopSelf()
             }
@@ -164,7 +167,21 @@ class MuseLinkService : Service() {
         return START_STICKY
     }
 
+    internal fun ownerTouched() {
+        if (!app.status.working.value || app.prefs.policy.value.paused) return
+        dispatcher.requireResync()
+        work.stopped(TaskEnd.HANDOFF)
+        app.prefs.setPaused(true)
+        dispatcher.stopAll()
+    }
+
+    internal fun interruptTask(reason: TaskEnd) {
+        work.stopped(reason)
+        dispatcher.stopAll()
+    }
+
     override fun onDestroy() {
+        work.stopped(TaskEnd.INTERRUPTED)
         instance = null
         running.value = false
         micReady.value = false
@@ -231,6 +248,7 @@ class MuseLinkService : Service() {
             } finally {
                 connection = null
                 portraitJob?.cancel()
+                work.stopped(TaskEnd.LOST)
                 dispatcher.museGone()
             }
             // Muse forgot this gadget, or its tokens can no longer be refreshed: the owner has to pair again.
@@ -242,7 +260,10 @@ class MuseLinkService : Service() {
 
     private fun onLinkState(state: LinkState) {
         portraitJob?.cancel()
-        if (state is LinkState.Connecting) portraitVm = state.sessionId
+        if (state is LinkState.Connecting) {
+            portraitVm = state.sessionId
+            connection?.record?.nodeId?.let { app.pairing.portrait.restoreMotion(it, portraitVm) }
+        }
         if (state == LinkState.Connected) {
             val current = connection
             val session = current?.session
@@ -262,7 +283,10 @@ class MuseLinkService : Service() {
             is LinkState.Retrying -> AppStatus.Link.Retrying(state.reason)
             else -> AppStatus.Link.Connecting
         }
-        if (state != LinkState.Connected) dispatcher.museGone()
+        if (state != LinkState.Connected) {
+            work.stopped(TaskEnd.LOST)
+            dispatcher.museGone()
+        }
     }
 
     /**

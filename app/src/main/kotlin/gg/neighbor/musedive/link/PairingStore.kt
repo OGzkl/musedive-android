@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * The file holds only the ciphertext; backups exclude it (data_extraction_rules.xml).
  */
 class PairingStore(context: Context) {
+    private val application = context.applicationContext
     internal val portrait = PortraitStore(context)
     private val prefs = context.getSharedPreferences("pairing", Context.MODE_PRIVATE)
     private val _paired = MutableStateFlow(prefs.contains(BLOB))
@@ -83,17 +84,24 @@ class PairingStore(context: Context) {
 
     @Synchronized
     fun clear() {
+        _paired.value = false
+        (application as? gg.neighbor.musedive.MuseDiveApp)?.let {
+            it.journal.clear()
+            it.chat.clear()
+            it.status.draft.value = ""
+        }
         portrait.clear()
         prefs.edit().remove(BLOB).commit()
-        _paired.value = false
     }
 
-    private fun key(): SecretKey {
+    internal fun chatKey(): SecretKey = key("musehand.recent-chat.v1")
+
+    private fun key(alias: String = ALIAS): SecretKey {
         val store = KeyStore.getInstance(KEYSTORE).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE)
         generator.init(
-            KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+            KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(256)

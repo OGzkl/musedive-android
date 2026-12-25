@@ -3,7 +3,7 @@
     <string name="app_name">MuseHand</string>
     <string name="a11y_label">MuseHand</string>
     <string name="a11y_summary">頼んだときに Muse がこの電話を使えるようにします</string>
-    <string name="a11y_description">操作中に音量下キーを 2 回押すと操作を中断できます。この検出のためにキーイベントをフィルタリングしますが、キー入力は保存しません。 MuseHand は、あなたが頼んだときに、あなた自身の Muse が画面の文字を読み、タップ・スワイプ・入力・アプリを開く操作をできるようにします。画面の内容は、インターネット経由で Meta のサーバー上にあるあなたの Muse に、必要な指示のときだけ送られます。最新のスクリーンショット 1 枚は、次に撮るまで Muse のファイル（gadget-data/android-screen.jpg）に残ります。MuseHand 自身は何も保存しません。パスワード欄は読みません。MuseHand は障がいのある方のための支援ツールではありません。</string>
+    <string name="a11y_description">操作中に音量下キーを 2 回押すと操作を中断できます。この検出のためにキーイベントをフィルタリングしますが、キー入力は保存しません。 MuseHand は、あなたが頼んだときに、あなた自身の Muse が画面の文字を読み、タップ・スワイプ・入力・アプリを開く操作をできるようにします。画面の内容は、インターネット経由で Meta のサーバー上にあるあなたの Muse に、必要な指示のときだけ送られます。最新のスクリーンショット 1 枚は、次に撮るまで Muse のファイル（gadget-data/android-screen.jpg）に残ります。チャットは端末で24時間暗号化して保存します。パスワード欄は読みません。MuseHand は障がいのある方のための支援ツールではありません。</string>
     <string name="tile_label">MUSE</string>
 
     <string name="channel_link">Muse との接続</string>
@@ -37,6 +37,23 @@
     <string name="talk_failed">Muse から返事がありませんでした。もう一度どうぞ。</string>
 
     <string name="work_working">Muse が操作中…</string>
+    <string name="task_summary">直近 %1$d 件 · 完了率 %2$d%% · 平均 %3$.1f ステップ</string>
+    <string name="task_last">前回 %1$d ms · 端末 %2$d ms · %3$d ステップ · 初回 %4$s ms · 復旧 %5$d 回</string>
+    <string name="task_percentiles">コマンド P50 %1$d ms · P95 %2$d ms</string>
+    <string name="task_parts">読取 %1$d 回 · 安定待ち %2$d ms · 画像処理 %3$d ms（内訳）</string>
+    <string name="chat_clear">消去</string>
+    <string name="chat_clear_title">端末の履歴を消去しますか？</string>
+    <string name="chat_retention">端末で最大60件を24時間暗号化して保存します。消去後は復元できません。Muse のクラウド履歴は変わりません。</string>
+    <string name="dock_quick">クイック操作</string>
+    <string name="dock_cancel">閉じる</string>
+    <string name="live_step">%1$d/%2$d · %3$s</string>
+    <string name="live_tap">タップ中</string>
+    <string name="live_type">入力中</string>
+    <string name="live_swipe">スクロール中</string>
+    <string name="live_open">起動中</string>
+    <string name="live_nav">移動中</string>
+    <string name="live_check">確認中</string>
+    <string name="live_busy">操作中</string>
     <string name="work_working_body">Muse が電話を使っています。止めるには「止める」を押します。</string>
     <string name="result_reply_title">Muse</string>
     <string name="result_done">できたよ ✓</string>
@@ -59,9 +76,9 @@
     <string name="step_welcome_title">MuseHand へようこそ</string>
     <string name="step_welcome_body">このスマホでやりたいことを、あなたの Muse に話しかけてみましょう。頼んだときに、Muse が画面を読み、タップや文字入力、アプリの起動を代わりに行います。</string>
     <string name="step_disclosure_title">MuseHand が読むもの、その理由</string>
-    <string name="step_disclosure_body">MuseHand は、あなたが Muse に頼んだことをこの電話で行うために、Android のユーザー補助（アクセシビリティ）サービスを使います。\n\n• 読むもの: 画面に出ている文字とその位置、Muse が見たいときのスクリーンショット、入力を頼まれた文字。\n\n• 理由: Muse があなたの頼みをこの電話で実行するため。\n\n• 送り先: インターネット経由で、Meta のサーバー上にあるあなた自身の Muse だけに、その指示に必要なときだけ。最新のスクリーンショット 1 枚は、次に撮るまで Muse のファイル（gadget-data/android-screen.jpg）に残ります。MuseHand 自身は何も保存せず、ほかの誰とも共有しません。パスワード欄は読みません。\n\n• この電話に残るもの: Muse がスクリーンショットのキーを押したときは、ふつうのスクリーンショットと同じく写真に保存されます。\n\n• 止め方: 「くわしく」や通知から一時停止、操作中の「止める」、または 設定 › ユーザー補助 で MuseHand をオフにします。</string>
+    <string name="step_disclosure_body">MuseHand は、あなたが Muse に頼んだことをこの電話で行うために、Android のユーザー補助（アクセシビリティ）サービスを使います。\n\n• 読むもの: 画面に出ている文字とその位置、Muse が見たいときのスクリーンショット、入力を頼まれた文字。\n\n• 理由: Muse があなたの頼みをこの電話で実行するため。\n\n• 送り先: インターネット経由で、Meta のサーバー上にあるあなた自身の Muse だけに、その指示に必要なときだけ。最新のスクリーンショット 1 枚は、次に撮るまで Muse のファイル（gadget-data/android-screen.jpg）に残ります。MuseHand は画面画像を端末に保存せず、ほかの誰とも共有しません。パスワード欄は読みません。\n\n• この電話に残るもの: Muse がスクリーンショットのキーを押したときは、ふつうのスクリーンショットと同じく写真に保存されます。\n\n• 止め方: 「くわしく」や通知から一時停止、操作中の「止める」、または 設定 › ユーザー補助 で MuseHand をオフにします。\n\n• チャットは端末で24時間、最大60件を暗号化して保存します。ホームから消去できます。録音は保存しません。</string>
     <string name="step_a11y_title">ユーザー補助で MuseHand をオンにする</string>
-    <string name="step_a11y_body">「ユーザー補助」で「インストールされているアプリ」や「ダウンロードしたアプリ」を開きます。MuseHand を選び、「MuseHand を使用」をオンにします。Android の確認画面を読んでから、ここに戻ってください。</string>
+    <string name="step_a11y_body">「ユーザー補助」で「インストールされているアプリ」や「ダウンロードしたアプリ」を開きます。MuseHand を選び、「MuseHand を使用」をオンにします。Android の確認画面を読んでから、ここに戻ってください。 ショートカットはオフのままにしてください。</string>
     <string name="step_a11y_restricted">Google Play 以外から入れた場合は、入手元を信頼できるときだけ、アプリ情報の ⋮ から「制限付き設定を許可」を選びます。「ユーザー補助」に戻り、もう一度オンにしてください。</string>
     <string name="step_mic_title">マイク</string>
     <string name="step_mic_body">「許可する」を押し、「アプリの使用中のみ」を選びます。「話す」を押したときだけ録音が始まります。</string>
@@ -72,7 +89,11 @@
     <string name="step_pair_title">Muse とペアリング</string>
     <string name="step_pair_body">Mac または Windows を選び、Muse Pair の QR コードを読み取ります。USB・Bluetooth・ファイルでも接続できます。</string>
     <string name="step_button_title">MUSEの使い方</string>
-    <string name="step_button_body">タップで話す、長押しで非表示。左右の端までドラッグすると顔だけが残り、タップで戻ります。クイック設定の「MUSE」で表示を切り替えられます。</string>
+    <string name="step_button_body">操作中はタップで引き継ぎます。終了後は端のアバターをタップして会話、長押しでアプリを開くか非表示にできます。</string>
+    <string name="task_stop_hint">チャットの顔でタスクを停止、浮かぶ顔で操作を一時停止</string>
+    <string name="app_search">アプリ名またはパッケージ名</string>
+    <string name="no_matching_apps">該当するアプリがありません</string>
+    <string name="activity_privacy">履歴とプライバシー</string>
     <string name="add_tile">クイック設定にタイルを追加</string>
     <string name="assistant_body">任意: MuseHand をデジタルアシスタントアプリに選ぶと、電源ボタンやホームボタンの長押しで話しかけられます。機種によっては一覧に出ません。</string>
     <string name="assistant_settings">デフォルトのアプリを開く</string>

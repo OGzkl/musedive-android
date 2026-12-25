@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 /** The owner's choices. Nothing secret lives here (pairing tokens are in [gg.neighbor.musedive.link.PairingStore]). */
 class AppPrefs(context: Context) {
+    private val application = context.applicationContext
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     var setupStep: String?
@@ -31,7 +32,6 @@ class AppPrefs(context: Context) {
         return id.takeIf { prefs.edit().putString(key, id.toString()).commit() }
     }
 
-    private val resident = MutableStateFlow(prefs.getBoolean("resident", true))
     private val speedChoice = MutableStateFlow(ActionSpeed.entries.firstOrNull {
         it.name == prefs.getString("action_speed", null)
     } ?: ActionSpeed.BALANCED)
@@ -67,20 +67,6 @@ class AppPrefs(context: Context) {
         speedChoice.value = value
         prefs.edit().putString("action_speed", value.name).apply()
     }
-    val showAvatar = resident.asStateFlow()
-    private val taskAvatar = MutableStateFlow(prefs.getBoolean("task_avatar", true))
-    val showTaskAvatar = taskAvatar.asStateFlow()
-
-    fun setTaskAvatar(value: Boolean) {
-        prefs.edit().putBoolean("task_avatar", value).apply()
-        taskAvatar.value = value
-    }
-
-    fun setAvatar(value: Boolean) {
-        prefs.edit().putBoolean("resident", value).apply()
-        resident.value = value
-    }
-
     private val _policy = MutableStateFlow(
         OwnerPolicy(prefs.getBoolean(PAUSED, false), prefs.getStringSet(BLOCKED, emptySet()).orEmpty().toSet()),
     )
@@ -108,6 +94,7 @@ class AppPrefs(context: Context) {
     fun setAgreed(agreed: Boolean) {
         prefs.edit().putBoolean(AGREED, agreed).apply()
         _agreed.value = agreed
+        if (!agreed) (application as? MuseDiveApp)?.chat?.clear()
     }
 
     private companion object {

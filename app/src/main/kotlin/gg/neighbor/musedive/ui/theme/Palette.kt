@@ -67,7 +67,7 @@ object Space {
     val l = 16.dp
     val xl = 24.dp
     val xxl = 32.dp
-    val side = 16.dp
+    val side @androidx.compose.runtime.Composable get() = LocalLayout.current.gutter
 }
 
 object Radius {

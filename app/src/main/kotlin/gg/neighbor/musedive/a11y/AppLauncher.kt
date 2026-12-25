@@ -60,6 +60,28 @@ class AppLauncher(private val context: Context) {
         return runCatching { context.startActivity(intent) }.isSuccess
     }
 
+    internal fun resolveRoute(route: gg.neighbor.musedive.core.command.DirectRoute, uri: String): Intent? {
+        if (!route.accepts(uri)) return null
+        val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(uri))
+            .setPackage(route.pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val info = context.packageManager.resolveActivity(view, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+            ?: return null
+        if (info.packageName != route.pkg || !info.exported || !info.enabled || info.permission != null) return null
+        return view.setClassName(route.pkg, info.name)
+    }
+
+    fun openRoute(route: gg.neighbor.musedive.core.command.DirectRoute, uri: String): Boolean {
+        val view = resolveRoute(route, uri) ?: return false
+        return try {
+            context.startActivity(view)
+            true
+        } catch (_: android.content.ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+
     fun homePackages(): Set<String> {
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
         val pm = context.packageManager

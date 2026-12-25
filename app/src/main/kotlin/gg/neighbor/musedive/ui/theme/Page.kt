@@ -20,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import gg.neighbor.musedive.R
 
 /** The top of a page under home: a Back key, an optional key on the right, and the page title. */
@@ -38,7 +37,7 @@ fun PageTop(title: String, onBack: (() -> Unit)?, trailing: @Composable (() -> U
     )
 }
 
-/** A scrolling page on the body colour, 24 dp from the sides and never wider than a comfortable column. */
+/** A scrolling page on the body colour, with responsive margins and a bounded reading width. */
 @Composable
 fun PageColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -46,7 +45,7 @@ fun PageColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Column(
-            Modifier.widthIn(max = 560.dp).fillMaxWidth().padding(horizontal = Space.side).padding(bottom = Space.xxl),
+            Modifier.widthIn(max = LocalLayout.current.pageWidth).fillMaxWidth().padding(horizontal = Space.side).padding(bottom = Space.xxl),
             content = content,
         )
     }

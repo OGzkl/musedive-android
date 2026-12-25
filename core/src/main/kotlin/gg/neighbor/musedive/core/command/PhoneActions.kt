@@ -72,6 +72,8 @@ interface PhoneActions {
     fun displaySizeDp(): Point
 
     /** The app of the active window, without reading its content. */
+    fun transientMessages(pkg: String): List<String> = emptyList()
+    fun matchesFocus(item: ScreenItem, field: TextField): Boolean = item.ref != null && item.ref == field.ref
     fun activePackage(): String?
     /** Package-only verification. Never authorize capture or input with this weaker signal. */
     fun foregroundMatches(pkg: String): Boolean = activePackage() == pkg
@@ -99,6 +101,7 @@ interface PhoneActions {
     suspend fun launch(app: LauncherApp): Boolean
 
     /** Tier-0 zero-read bypass: opens an allow-listed Android Settings page directly via system Intent. */
+    suspend fun openRoute(route: DirectRoute, uri: String): Boolean = false
     suspend fun openPage(page: SystemPage): Boolean = false
 
     /** Packages of the default launcher (Home). */

@@ -8,10 +8,6 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -21,10 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import gg.neighbor.musedive.museDive
-import gg.neighbor.musedive.ui.theme.LocalPalette
 import gg.neighbor.musedive.ui.theme.MuseDiveTheme
 
 /** The app's one activity: setup until the essentials are done, then home, details and pairing. */
@@ -39,9 +33,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             MuseDiveTheme {
-                Box(Modifier.fillMaxSize().background(LocalPalette.current.paper).safeDrawingPadding()) {
-                    Root(resumes.intValue)
-                }
+                Root(resumes.intValue)
             }
         }
     }

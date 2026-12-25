@@ -13,11 +13,13 @@ import kotlinx.coroutines.flow.update
  * names or coordinates (DESIGN.md 7.3).
  */
 class CommandTrace(private val keep: Int = 30) {
+    val tasks = TaskMetrics()
     data class Entry(val command: String, val ok: Boolean, val code: String, val durationMs: Long, val atMs: Long,
         val queueMs: Long = 0, val readMs: Long = 0, val settleMs: Long = 0, val imageMs: Long = 0, val uploadMs: Long = 0,
         val steps: List<Long> = emptyList(), val captures: Int = 0, val encodes: Int = 0, val imageBytes: Int = 0,
         val source: String = "", val observations: Int = 0, val handoffs: Int = 0,
-        val reused: Boolean = false, val recognitionMs: Long = 0)
+        val reused: Boolean = false, val recognitionMs: Long = 0, val recovered: Boolean = false,
+        val visionMs: Long = 0, val screenReads: Int = 0, val unverified: Boolean = false)
 
     data class Summary(
         val count: Int,
@@ -31,7 +33,10 @@ class CommandTrace(private val keep: Int = 30) {
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
     val entries: StateFlow<List<Entry>> = _entries.asStateFlow()
 
-    fun note(entry: Entry) = _entries.update { (listOf(entry) + it).take(keep) }
+    fun note(entry: Entry) {
+        tasks.note(entry)
+        _entries.update { (listOf(entry) + it).take(keep) }
+    }
 
     fun summary(): Summary {
         val list = _entries.value
@@ -51,7 +56,7 @@ class CommandTrace(private val keep: Int = 30) {
 
     private fun percentile(sorted: List<Long>, p: Int): Long {
         if (sorted.isEmpty()) return 0L
-        val idx = ((p / 100.0) * (sorted.size - 1)).toInt().coerceIn(0, sorted.lastIndex)
+        val idx = ((sorted.size * p + 99) / 100 - 1).coerceIn(0, sorted.lastIndex)
         return sorted[idx]
     }
 

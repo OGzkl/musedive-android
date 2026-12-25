@@ -3,6 +3,10 @@
 
 package gg.neighbor.musedive.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -30,7 +34,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import gg.neighbor.musedive.AppStatus
 import gg.neighbor.musedive.core.command.ActionSpeed
 import gg.neighbor.musedive.BuildConfig
@@ -42,6 +45,8 @@ import gg.neighbor.musedive.a11y.shizuku.ShizukuToggleResult
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
+import gg.neighbor.musedive.ui.theme.ActionGroup
+import gg.neighbor.musedive.ui.theme.LocalLayout
 import gg.neighbor.musedive.ui.theme.ActionRow
 import gg.neighbor.musedive.ui.theme.Key
 import gg.neighbor.musedive.ui.theme.Module
@@ -54,23 +59,112 @@ import gg.neighbor.musedive.ui.theme.StatusRow
 
 @Composable
 fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onSetup: () -> Unit) {
+    val layout = LocalLayout.current
     val context = LocalContext.current
     val app = context.museDive
     val portraitState by app.pairing.portrait.status.collectAsState()
     val link by app.status.link.collectAsState()
     val trace by app.status.trace.entries.collectAsState()
+    val tasks by app.status.trace.tasks.samples.collectAsState()
     val speed by app.prefs.actionSpeed.collectAsState()
     val shizukuEnabled by app.prefs.shizukuEnabled.collectAsState()
     val shizukuState by ShizukuBridge.state.collectAsState()
     val shizukuNotice by ShizukuBridge.lastNotice.collectAsState()
     LaunchedEffect(Unit) { ShizukuBridge.refresh(context) }
-    val heard by app.status.heard.collectAsState()
-    val reply by app.status.reply.collectAsState()
-    val hasTurn = heard.isNotBlank() || reply.isNotBlank()
     val policy by app.prefs.policy.collectAsState()
     val running by MuseLinkService.running.collectAsState()
-    val apps = remember {
-        AppLauncher(context).apps().filter { it.packageName != context.packageName }.sortedBy { it.label.lowercase() }
+    var page by rememberSaveable { mutableStateOf("") }
+    val overview = rememberLazyListState()
+    if (page.isNotEmpty()) {
+        BackHandler { page = "" }
+        val commands = page == "commands"
+        var query by rememberSaveable { mutableStateOf("") }
+        val apps = remember(commands) {
+            if (commands) emptyList() else AppLauncher(context).apps()
+                .filter { it.packageName != context.packageName }
+                .distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
+        }
+        val list = rememberLazyListState()
+        LaunchedEffect(query) { list.scrollToItem(0) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            LazyColumn(Modifier.widthIn(max = layout.pageWidth).fillMaxSize().padding(horizontal = Space.side),
+                state = list, verticalArrangement = Arrangement.spacedBy(Space.s)) {
+                item {
+                    PageTop(stringResource(if (commands) R.string.details_commands else R.string.details_blocked), { page = "" })
+                    if (!commands) {
+                        Text(stringResource(R.string.details_blocked_body), style = MuseType.note)
+                        OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                            placeholder = { Text(stringResource(R.string.app_search)) })
+                    }
+                }
+                if (commands) {
+                    item {
+                        Text(stringResource(if (trace.isEmpty()) R.string.details_no_commands else R.string.speed_trace),
+                            style = MuseType.note)
+                    }
+                    if (tasks.isNotEmpty()) item {
+                        val last = tasks.first()
+                        val summary = app.status.trace.summary()
+                        Module {
+                            Text(stringResource(R.string.task_summary, tasks.size,
+                                tasks.count { it.success } * 100 / tasks.size, tasks.map { it.steps }.average()),
+                                style = MuseType.headline)
+                            Text(stringResource(R.string.task_last, last.elapsedMs, last.localMs, last.steps,
+                                last.firstCommandMs?.toString() ?: "—", last.recovered), style = MuseType.note)
+                            Text(stringResource(R.string.task_percentiles, summary.p50Ms, summary.p95Ms),
+                                style = MuseType.small)
+                        }
+                    }
+                    items(trace) { entry ->
+                        Module {
+                            val previous = trace.filter { it.atMs < entry.atMs }.maxByOrNull { it.atMs }
+                            val gap = previous?.let { entry.atMs - it.atMs - it.durationMs }
+                            Text(
+                                stringResource(R.string.details_command_line, entry.command, entry.code, entry.durationMs),
+                                style = MuseType.mono,
+                                color = if (entry.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
+                            )
+                            val other = (entry.durationMs - entry.queueMs - entry.readMs - entry.imageMs - entry.uploadMs).coerceAtLeast(0)
+                            if (entry.source.isNotEmpty()) Text(buildString {
+                                append(entry.source)
+                                if (entry.reused) append(" · 复用")
+                                append(" · 观察 ${entry.observations} 次 · 接管 ${entry.handoffs} 次")
+                                if (entry.recognitionMs > 0) append(" · 另计转写 ${entry.recognitionMs} 毫秒")
+                            }, style = MuseType.small)
+                            Text(stringResource(R.string.timing_parts, entry.queueMs, entry.readMs, entry.imageMs,
+                                entry.uploadMs, other), style = MuseType.small)
+                            if (entry.screenReads > 0 || entry.visionMs > 0 || entry.settleMs > 0)
+                                Text(stringResource(R.string.task_parts, entry.screenReads, entry.settleMs, entry.visionMs),
+                                    style = MuseType.small)
+                            if (entry.imageBytes > 0) Text(stringResource(R.string.image_stats, entry.captures,
+                                entry.encodes, entry.imageBytes), style = MuseType.note)
+                            if (entry.steps.isNotEmpty()) Text(stringResource(R.string.timing_steps,
+                                entry.steps.joinToString(" / ")), style = MuseType.small)
+                            if (gap != null && gap >= 0) Text(stringResource(R.string.speed_gap, gap),
+                                style = MuseType.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                } else {
+                    val results = apps.filter { it.label.contains(query.trim(), true) || it.packageName.contains(query.trim(), true) }
+                    if (results.isEmpty()) item { Text(stringResource(R.string.no_matching_apps), style = MuseType.note) }
+                    items(results, key = { it.packageName + "/" + it.label }) { launcher ->
+                        val blocked = launcher.packageName in policy.blockedPackages
+                        Row(
+                            Modifier.fillMaxWidth().toggleable(blocked, role = Role.Checkbox) { on ->
+                                val packages = policy.blockedPackages
+                                app.prefs.setBlocked(if (on) packages + launcher.packageName else packages - launcher.packageName)
+                            }.padding(vertical = Space.m),
+                            horizontalArrangement = Arrangement.spacedBy(Space.m),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(checked = blocked, onCheckedChange = null)
+                            Text(launcher.label)
+                        }
+                    }
+                }
+            }
+        }
+        return
     }
     var confirm by remember { mutableStateOf(false) }
     if (confirm) {
@@ -88,7 +182,7 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
         )
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(Modifier.widthIn(max = 560.dp).fillMaxSize().padding(horizontal = Space.side)) {
+        LazyColumn(Modifier.widthIn(max = layout.pageWidth).fillMaxSize().padding(horizontal = Space.side), state = overview) {
             item {
                 PageTop(stringResource(R.string.details_title), onBack)
                 LanguagePicker()
@@ -101,8 +195,6 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                     }
                     if (link == AppStatus.Link.Ready && !policy.paused) {
                         Text(stringResource(portraitState), style = MuseType.note)
-                        Key(stringResource(R.string.face_refresh), { app.pairing.portrait.refresh.trySend(Unit) },
-                            enabled = portraitState != R.string.face_pending)
                     }
                     Toggle(stringResource(R.string.home_running), running) { on ->
                         when {
@@ -115,10 +207,10 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                 }
                 SectionHeading("", stringResource(R.string.speed_title))
                 Module {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                    ActionGroup(3) { item ->
                         for ((mode, label) in listOf(ActionSpeed.STABLE to R.string.speed_stable,
                             ActionSpeed.BALANCED to R.string.speed_balanced, ActionSpeed.FAST to R.string.speed_fast)) {
-                            Key(stringResource(label), { app.prefs.setSpeed(mode) }, Modifier.weight(1f),
+                            Key(stringResource(label), { app.prefs.setSpeed(mode) }, item,
                                 fill = if (mode == speed) Signal.hero else null)
                         }
                     }
@@ -173,57 +265,10 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                     ActionRow(stringResource(R.string.pair_title), if (setup.agreed) onPair else onSetup, outward = false)
                     if (setup.paired) Key(stringResource(R.string.details_forget), { confirm = true })
                 }
-                if (hasTurn) {
-                    SectionHeading("04", stringResource(R.string.details_last_turn))
-                    Module {
-                        if (heard.isNotBlank()) Text(stringResource(R.string.home_you, heard))
-                        if (reply.isNotBlank()) Text(stringResource(R.string.home_muse, reply))
-                    }
-                }
-                SectionHeading(if (hasTurn) "05" else "04", stringResource(R.string.details_commands))
-                if (trace.isEmpty()) Text(stringResource(R.string.details_no_commands), style = MuseType.note)
-                else Text(stringResource(R.string.speed_trace), style = MuseType.small)
-            }
-            items(trace) { entry ->
-                val previous = trace.filter { it.atMs < entry.atMs }.maxByOrNull { it.atMs }
-                val gap = previous?.let { entry.atMs - it.atMs - it.durationMs }
-                Text(
-                    stringResource(R.string.details_command_line, entry.command, entry.code, entry.durationMs),
-                    style = MuseType.mono,
-                    color = if (entry.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
-                )
-                val other = (entry.durationMs - entry.queueMs - entry.readMs - entry.imageMs - entry.uploadMs).coerceAtLeast(0)
-                if (entry.source.isNotEmpty()) Text(buildString {
-                    append(entry.source)
-                    if (entry.reused) append(" · 复用")
-                    append(" · 观察 ${entry.observations} 次 · 接管 ${entry.handoffs} 次")
-                    if (entry.recognitionMs > 0) append(" · 另计转写 ${entry.recognitionMs} 毫秒")
-                }, style = MuseType.small)
-                Text(stringResource(R.string.timing_parts, entry.queueMs, entry.readMs, entry.imageMs,
-                    entry.uploadMs, other), style = MuseType.small)
-                if (entry.imageBytes > 0) Text(stringResource(R.string.image_stats, entry.captures,
-                    entry.encodes, entry.imageBytes), style = MuseType.note)
-                if (entry.steps.isNotEmpty()) Text(stringResource(R.string.timing_steps,
-                    entry.steps.joinToString(" / ")), style = MuseType.small)
-                if (gap != null && gap >= 0) Text(stringResource(R.string.speed_gap, gap),
-                    style = MuseType.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            item {
-                SectionHeading(if (hasTurn) "06" else "05", stringResource(R.string.details_blocked))
-                Text(stringResource(R.string.details_blocked_body), style = MuseType.note)
-            }
-            items(apps, key = { it.packageName + "/" + it.label }) { launcher ->
-                val blocked = launcher.packageName in policy.blockedPackages
-                Row(
-                    Modifier.fillMaxWidth().toggleable(blocked, role = Role.Checkbox) { on ->
-                        val packages = policy.blockedPackages
-                        app.prefs.setBlocked(if (on) packages + launcher.packageName else packages - launcher.packageName)
-                    }.padding(vertical = Space.m),
-                    horizontalArrangement = Arrangement.spacedBy(Space.m),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(checked = blocked, onCheckedChange = null)
-                    Text(launcher.label)
+                SectionHeading("04", stringResource(R.string.activity_privacy))
+                Module {
+                    ActionRow(stringResource(R.string.details_commands) + " · " + trace.size, { page = "commands" }, outward = false)
+                    ActionRow(stringResource(R.string.details_blocked) + " · " + policy.blockedPackages.size, { page = "apps" }, outward = false)
                 }
             }
             item {

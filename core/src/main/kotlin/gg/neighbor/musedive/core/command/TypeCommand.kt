@@ -33,22 +33,27 @@ internal class TypeCommand(
         val y = p.number("y")
         val initialPackage = phone.activePackage()
         val initialWindow = phone.windowId()
-        if (label == null && x == null && y == null && (p.has("index") || p.has("observation_id")))
+        var requestedField: ScreenItem? = null
+        if (!p.has("ref") && label == null && x == null && y == null && (p.has("index") || p.has("observation_id")))
             return fail("missing focus target")
-        if (label != null || x != null || y != null) {
-            if (label == null && (x == null || y == null)) return fail("phone.type needs both x and y, or a label, to tap first")
-            val tapped = actions.tap(p, focus = true)
+        if (p.has("ref") || label != null || x != null || y != null) {
+            if (!p.has("ref") && label == null && (x == null || y == null)) return fail("phone.type needs both x and y, or a label, to tap first")
+            val tapped = actions.tap(p, focus = true) { requestedField = it }
             if (!ActionCommands.isOk(tapped)) return withStage(tapped, "focus")
             tapped["payload"]?.jsonObject?.let { payload ->
                 payload["tapped_x"]?.let { fields["tapped_x"] = it }
                 payload["tapped_y"]?.let { fields["tapped_y"] = it }
             }
         }
-        val field = typer.focused()
+        val field = (requestedField?.let { awaitReferencedField(it, initialPackage, initialWindow) }
+            ?: if (requestedField == null) typer.focused() else null)
             ?: return fail("no text field has focus: tap the field first (give x,y or label)", fields + ("stage" to JsonPrimitive("focus")))
 
         if (phone.activePackage() != initialPackage || phone.windowId() != initialWindow)
             return fail("input window changed")
+        requestedField?.let {
+            if (field.password || !phone.matchesFocus(it, field)) return fail("ref focus changed")
+        }
         val outcome = typer.type(field, text, methods, p.flag("clear") == true)
         fields["method"] = JsonPrimitive(outcome.method?.wire ?: methods.first().wire)
         fields["length"] = JsonPrimitive(PlanChars.length(text))
@@ -73,6 +78,25 @@ internal class TypeCommand(
             }
         }
         return results.finish(start, before, fields, verified = p.flag("enter") != true, expect = Expectation.from(p))
+    }
+
+    // Some IMEs briefly replace the input connection after focus. Never retry a write.
+    private suspend fun awaitReferencedField(target: ScreenItem, pkg: String?, window: Int): TextField? {
+        val until = clock.nowMs() + 650
+        while (phone.activePackage() == pkg && phone.windowId() == window) {
+            val epoch = phone.inputEpoch()
+            val field = phone.focusedField()
+            if (field != null && !field.password && phone.matchesFocus(target, field)) {
+                if (target.focused) return field
+                // Keyboard windows can replace the connection without changing the focused node.
+                clock.sleep(120)
+                if (epoch == phone.inputEpoch() && phone.matchesFocus(target, field))
+                    phone.reread(field)?.let { return it }
+            }
+            if (clock.nowMs() >= until) break
+            clock.sleep(40)
+        }
+        return null
     }
 
     private fun withStage(result: JsonObject, stage: String): JsonObject {

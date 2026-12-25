@@ -53,6 +53,112 @@ class OptimizationDeviceTest {
     private val context = inst.targetContext
 
     @Test
+    fun phaseOneRefs() = runBlocking {
+        inst.getUiAutomation(android.app.UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES)
+        val deadline = SystemClock.uptimeMillis() + 10000
+        while (PilotAccessibilityService.current == null && SystemClock.uptimeMillis() < deadline)
+            SystemClock.sleep(100)
+        assertNotNull(PilotAccessibilityService.current)
+        SystemClock.sleep(800)
+        ActivityScenario.launch(TestTargetActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContentView(android.widget.LinearLayout(activity).apply {
+                    orientation = android.widget.LinearLayout.VERTICAL
+                    setPadding(48, 160, 48, 0)
+                    val status = android.widget.TextView(activity).apply { text = "Ready" }
+                    addView(status)
+                    addView(android.widget.Button(activity).apply {
+                        text = "Apply"
+                        setOnClickListener { status.text = "Applied" }
+                    })
+                    addView(android.widget.EditText(activity).apply { hint = "Input" })
+                    addView(object : android.widget.Button(activity) {
+                        override fun onInitializeAccessibilityNodeInfo(info: android.view.accessibility.AccessibilityNodeInfo) {
+                            super.onInitializeAccessibilityNodeInfo(info)
+                            info.text = "19.00"
+                        }
+                    }.apply {
+                        text = "99.00"
+                        textSize = 26f
+                        setTextColor(android.graphics.Color.BLACK)
+                        setBackgroundColor(android.graphics.Color.WHITE)
+                        setOnClickListener { status.text = "Wrong target" }
+                    })
+                    repeat(10) { n -> addView(android.widget.TextView(activity).apply { text = "Option $n" }) }
+                })
+            }
+            val phone = AccessibilityPhone(context)
+            val dispatcher = PhoneDispatcher(phone, AndroidClock)
+            val until = SystemClock.uptimeMillis() + 8000
+            while (phone.activePackage() != context.packageName && SystemClock.uptimeMillis() < until)
+                SystemClock.sleep(100)
+            assertEquals(context.packageName, phone.activePackage())
+            SystemClock.sleep(500)
+            suspend fun read(format: String) = dispatcher.handle("phone.screen", buildJsonObject {
+                put("format", format)
+                put("include_image", false)
+                put("upload", false)
+            }).getValue("payload").jsonObject
+            val launcher = gg.neighbor.musedive.a11y.AppLauncher(context)
+            val routes = gg.neighbor.musedive.core.command.DirectRoute.entries
+            val resolved = routes.count { route ->
+                val uri = if (route.uri == "geo:") "geo:0,0" else route.uri
+                val view = launcher.resolveRoute(route, uri) ?: return@count false
+                assertEquals(route.pkg, view.component?.packageName)
+                assertNull(launcher.resolveRoute(route, uri + "#unexpected"))
+                true
+            }
+            report("routes", "resolved=$resolved")
+            val json = read("json")
+            val dsl = read("dsl")
+            report("counts", "rows=${json["retained"]}/${dsl["retained"]}, keys=${dsl.keys}")
+            report("bytes", "json=${json.toString().toByteArray().size} dsl=${dsl.toString().toByteArray().size}")
+            suspend fun act(page: JsonObject, match: String, type: Boolean) {
+                val line = page.getValue("screen_dsl").jsonPrimitive.content.lines().single { it.contains(match, true) }
+                val r = dispatcher.handle(if (type) "phone.type" else "phone.tap", buildJsonObject {
+                    put("observation_id", page.getValue("observation_id"))
+                    put("ref", line.substringBefore(' '))
+                    if (type) put("text", "hello")
+                })
+                assertEquals(r["error"]?.toString(), JsonPrimitive(true), r["ok"])
+                assertEquals(JsonPrimitive("ok"), r.getValue("payload").jsonObject["exec_status"])
+            }
+            val mismatch = dispatcher.handle("phone.tap", buildJsonObject { put("label", "19.00") })
+            val conflict = mismatch.getValue("payload").jsonObject
+            report("audit", "audit=${conflict["consistency_audit"]} delivery=${conflict["delivery"]} error=${mismatch["error"]}")
+            assertEquals(JsonPrimitive("ocr_tree_mismatch"), conflict["consistency_audit"])
+            assertEquals(JsonPrimitive("not_sent"), conflict["delivery"])
+            dispatcher.requireResync()
+            val fresh = read("dsl")
+            assertEquals(JsonPrimitive(true), fresh["resynced"])
+            assertTrue("texts" in fresh && "text_delta" !in fresh)
+            act(read("dsl"), "Apply", false)
+            val next = read("dsl")
+            assertTrue(next.getValue("screen_dsl").jsonPrimitive.content.contains("Applied"))
+            act(next, " inp ", true)
+            val finalPage = read("dsl")
+            assertTrue(finalPage.getValue("screen_dsl").jsonPrimitive.content.contains("hello"))
+            assertEquals(JsonPrimitive(false), finalPage["is_hint_only"])
+            assertTrue(finalPage.getValue("focused_ref").jsonPrimitive.content.startsWith("@"))
+            report("phase2", "focus, OCR veto, resync passed")
+            val click = dispatcher.trace.entries.value.first { it.command == "phone.tap" && it.ok }
+            report("cn13", "clickMs=${click.durationMs} settleMs=${click.settleMs} reads=${click.screenReads}")
+            if (InstrumentationRegistry.getArguments().getString("verifyPlay") == "true") {
+                // Launch only the public store landing page. Never read or interact with account contents.
+                val play = gg.neighbor.musedive.core.command.DirectRoute.PLAY
+                val service = checkNotNull(PilotAccessibilityService.current)
+                val start = SystemClock.uptimeMillis()
+                assertTrue(gg.neighbor.musedive.a11y.AppLauncher(service).openRoute(play, play.uri))
+                while (phone.activePackage() != play.pkg && SystemClock.uptimeMillis() - start < 8000)
+                    SystemClock.sleep(80)
+                assertEquals(play.pkg, phone.activePackage())
+                report("direct", "playForegroundMs=${SystemClock.uptimeMillis() - start}")
+            }
+        }
+        Unit
+    }
+
+    @Test
     fun paymentGuardScopesCashierWindows() {
         val window = android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         val guard = gg.neighbor.musedive.a11y.PaymentStop

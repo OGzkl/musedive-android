@@ -26,6 +26,8 @@ class WorkNotifier(private val context: Context) : CommandListener {
     private val lock = Any()
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val status = context.museDive.status
+    private val journal = context.museDive.journal
+    private var failure: TaskEnd? = null
 
     init {
         // A restarted service has a new cue even if the process survived.
@@ -39,6 +41,12 @@ class WorkNotifier(private val context: Context) : CommandListener {
         }
         atWork++
         val began = cue.begin(now()) == WorkCue.Event.Began
+        if (began) {
+            failure = null
+            gg.neighbor.musedive.a11y.PilotAccessibilityService.current?.messages?.clear()
+            status.trace.tasks.begin(SystemClock.uptimeMillis())
+            journal.begin()
+        }
         status.working.value = true
         if (began && canNotify()) {
             manager.cancel(Notifications.ID_RESULT)
@@ -46,9 +54,16 @@ class WorkNotifier(private val context: Context) : CommandListener {
         }
     }
 
+    override fun progress(command: String, index: Int, total: Int): Unit = synchronized(lock) {
+        if (cue.isWorking && WorkCue.isJob(command) && canNotify()) {
+            manager.notify(Notifications.ID_WORK, Notifications.working(context, command, index, total))
+        }
+    }
+
     override fun finished(command: String, ok: Boolean): Unit = synchronized(lock) {
         if (!WorkCue.isJob(command)) return
         atWork = (atWork - 1).coerceAtLeast(0)
+        if (!ok) failure = TaskEnd.failure(status.trace.entries.value.firstOrNull { it.command == command }?.code.orEmpty())
         cue.end(now(), ok)
     }
 
@@ -58,9 +73,11 @@ class WorkNotifier(private val context: Context) : CommandListener {
     fun tick() {
         val event = synchronized(lock) {
             val result = cue.check(now(), atWork, status.talk.value) as? WorkCue.Event.Finished ?: return
+            status.trace.tasks.finish(SystemClock.uptimeMillis(), failure == null && result.ok)
+            journal.finish(failure ?: if (result.ok) TaskEnd.DONE else TaskEnd.FAILED)
             status.working.value = false
             manager.cancel(Notifications.ID_WORK)
-            result
+            if (failure == null) result else WorkCue.Event.Finished(false, null)
         }
         if (!WorkCue.maySound(status.talk.value)) return
         val (title, body) = when (val content = FinishNotice.content(event.ok, event.reply)) {
@@ -80,7 +97,12 @@ class WorkNotifier(private val context: Context) : CommandListener {
     }
 
     /** The owner pressed Stop: the working notice goes at once. */
-    fun stopped() = synchronized(lock) {
+    internal fun stopped(reason: TaskEnd = TaskEnd.STOP) = synchronized(lock) {
+        if (cue.isWorking) {
+            status.trace.tasks.finish(SystemClock.uptimeMillis(), false, interrupted = true)
+            journal.finish(reason)
+        }
+        atWork = 0
         cue = WorkCue()
         status.working.value = false
         manager.cancel(Notifications.ID_WORK)

@@ -59,7 +59,7 @@ fun Key(
             .background(if (fill == Signal.hero) palette.ink else fill ?: palette.key, shape)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .defaultMinSize(minHeight = 48.dp)
-            .padding(horizontal = Space.m, vertical = Space.m),
+            .padding(horizontal = LocalLayout.current.keyPadding, vertical = LocalLayout.current.keyPadding),
         horizontalArrangement = Arrangement.spacedBy(Space.s, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

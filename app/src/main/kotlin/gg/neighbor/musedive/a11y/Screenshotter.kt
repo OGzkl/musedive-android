@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 
@@ -34,7 +35,13 @@ class Screenshotter(private val service: AccessibilityService) {
     private val executor = Dispatchers.Default.asExecutor()
     @Volatile private var lastShotUptimeMs = 0L
 
-    suspend fun jpeg(request: ShotRequest): Screenshot {
+    suspend fun jpeg(request: ShotRequest): Screenshot = kotlinx.coroutines.coroutineScope {
+        if (request.vision?.ocr == true && request.valid() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+            launch(Dispatchers.Default) { vision.prepareOcr() }
+        capture(request)
+    }
+
+    private suspend fun capture(request: ShotRequest): Screenshot {
         var attempts = 1
         if (!request.valid()) return Screenshot.Unavailable("screen_changed")
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return Screenshot.Unavailable("api_level")

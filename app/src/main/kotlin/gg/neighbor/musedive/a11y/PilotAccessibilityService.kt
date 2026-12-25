@@ -3,7 +3,6 @@
 
 package gg.neighbor.musedive.a11y
 
-import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.os.SystemClock
@@ -13,21 +12,68 @@ import java.util.concurrent.atomic.AtomicLong
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import gg.neighbor.musedive.link.MuseLinkService
+import gg.neighbor.musedive.cue.TaskEnd
 import gg.neighbor.musedive.museDive
 import gg.neighbor.musedive.talk.TalkActivity
 import gg.neighbor.musedive.talk.TalkTrigger
+import gg.neighbor.musedive.core.command.TransientMessages
+import gg.neighbor.musedive.core.command.ScreenSafety
 
 /**
- * MuseDive's hands and eyes on Android. It watches for payment windows, times the settle wait and answers the
- * accessibility button; reading and acting happen in [AccessibilityPhone] when a Muse command asks for it.
+ * MuseDive's hands and eyes on Android. It watches for payment windows, times the settle wait and handles gestures; reading and acting happen in [AccessibilityPhone] when a Muse command asks for it.
  */
 class PilotAccessibilityService : AccessibilityService() {
+    internal val messages = TransientMessages()
+
+    private fun captureHint(event: AccessibilityEvent, pkg: String, toast: Boolean) {
+        if (current !== this || pkg == SYSTEM_UI_PACKAGE || pkg == packageName || event.isPassword) return
+        val app = museDive
+        if (!app.status.working.value || !app.prefs.agreed.value) return
+        val state = windowState ?: return
+        val policy = app.prefs.policy.value
+        if (state.activePackage != pkg || policy.paused || pkg in policy.blockedPackages ||
+            policy.blocksAny(state.visiblePackages) || ScreenSafety.privateWindow(state.visiblePackages, pkg) ||
+            pkg == currentImePackage()) return
+        val text = if (toast) {
+            if (event.className?.toString() != "android.widget.Toast" ||
+                event.parcelableData is android.app.Notification) return
+            event.text.singleOrNull()?.toString()
+        } else {
+            if (event.windowId != state.activeWindowId ||
+                event.contentChangeTypes and AccessibilityEvent.CONTENT_CHANGE_TYPE_TEXT == 0) return
+            val node = event.source ?: return
+            try {
+                if (node.liveRegion == android.view.View.ACCESSIBILITY_LIVE_REGION_NONE || node.isEditable ||
+                    node.isPassword || !node.isVisibleToUser || node.packageName?.toString() != pkg) return
+                node.text?.toString()
+            } finally {
+                node.recycle()
+            }
+        }
+        if (text != null) messages.add(pkg, text, event.eventTime)
+    }
+
     internal data class WindowState(
         val activePackage: String?,
         val activeWindowId: Int,
         val visiblePackages: Set<String>,
         val capturedAtMs: Long,
     )
+
+    // Suppress only predicted synthetic starts. Physical outside-downs use the overlay independently.
+    @Volatile internal var expectedGestureStarts = 0
+    @Volatile internal var gestureDeadline = 0L
+    internal fun expectGesture(count: Int = 1) {
+        gestureDeadline = SystemClock.uptimeMillis() + if (count > 1) 300 else 120
+        expectedGestureStarts = count
+    }
+    internal fun externalTouch() {
+        touchEpoch++
+        if (museDive.status.working.value && !museDive.prefs.policy.value.paused) {
+            MuseLinkService.instance?.ownerTouched()
+            android.widget.Toast.makeText(this, gg.neighbor.musedive.R.string.end_handoff, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
 
     @Volatile var touchEpoch = 0L
         private set
@@ -68,12 +114,6 @@ class PilotAccessibilityService : AccessibilityService() {
             ?.substringBefore('/')
             ?.takeIf { it.isNotBlank() }
     }.getOrNull()?.also { cachedImePackage = it }
-
-    private val buttonCallback = object : AccessibilityButtonController.AccessibilityButtonCallback() {
-        override fun onClicked(controller: AccessibilityButtonController) {
-            TalkTrigger.press(this@PilotAccessibilityService)
-        }
-    }
 
     private data class WindowHint(val id: Int, val pkg: String, val at: Long)
     @Volatile private var windowHint: WindowHint? = null
@@ -144,7 +184,6 @@ class PilotAccessibilityService : AccessibilityService() {
         companionFace?.stop()
         companionFace = MuseCompanion(this).also { it.start() }
         lastEventMs = SystemClock.uptimeMillis()
-        accessibilityButtonController.registerAccessibilityButtonCallback(buttonCallback)
         // Accessibility services are started by the system after a reboot and may start the link from the background.
         val prefs = museDive.prefs
         if (prefs.agreed.value && prefs.shouldRun && !MuseLinkService.running.value && !MuseLinkService.start(this, withMicrophone = false)) {
@@ -164,6 +203,11 @@ class PilotAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val type = event?.eventType ?: return
         val pkg = event.packageName?.toString()
+        if (type == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED) {
+            if (pkg != null && event.className?.toString() == "android.widget.Toast") captureHint(event, pkg, true)
+            return
+        }
+        if (pkg != null && type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) captureHint(event, pkg, false)
         if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.windowId >= 0 && pkg != null) {
             windowHint = WindowHint(event.windowId, pkg, event.eventTime)
         }
@@ -171,7 +215,10 @@ class PilotAccessibilityService : AccessibilityService() {
         if (pkg != null) eventCounts.computeIfAbsent(pkg) { AtomicLong(0L) }.incrementAndGet()
         val isSystemUi = pkg == SYSTEM_UI_PACKAGE
         if (isSystemUi) systemUiEvents.incrementAndGet()
-        if (type == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) touchEpoch++
+        if (type == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) {
+            if (expectedGestureStarts > 0 && SystemClock.uptimeMillis() <= gestureDeadline) expectedGestureStarts--
+            else externalTouch()
+        }
         if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
             type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) inputEpoch++
         val isWindowTransition = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
@@ -195,6 +242,7 @@ class PilotAccessibilityService : AccessibilityService() {
         }
         if (current !== this || !PaymentStop.matches(type, event.packageName, event.className)) return
         // Preserve shouldRun so the owner can restart the link by re-enabling accessibility.
+        MuseLinkService.instance?.interruptTask(TaskEnd.PAYMENT)
         stoppedByPayment = true
         disableSelf()
         clear()
@@ -218,14 +266,15 @@ class PilotAccessibilityService : AccessibilityService() {
     }
 
     private fun clear() {
+        messages.clear()
         runCatching { suppressKeyboard(false) }
         windowState = null
         edgeLight.clear()
         companionFace?.stop()
         companionFace = null
         cursor.clear()
-        runCatching { accessibilityButtonController.unregisterAccessibilityButtonCallback(buttonCallback) }
         if (current === this) {
+            MuseLinkService.instance?.interruptTask(TaskEnd.ACCESS)
             current = null
             connected.value = false
         }

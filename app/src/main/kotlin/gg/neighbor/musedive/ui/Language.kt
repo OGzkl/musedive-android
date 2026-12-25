@@ -9,8 +9,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.LocaleList
 import androidx.activity.compose.LocalActivity
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import gg.neighbor.musedive.ui.theme.ActionGroup
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,7 +23,6 @@ import gg.neighbor.musedive.ui.theme.Key
 import gg.neighbor.musedive.ui.theme.Module
 import gg.neighbor.musedive.ui.theme.SectionHeading
 import gg.neighbor.musedive.ui.theme.Signal
-import gg.neighbor.musedive.ui.theme.Space
 
 object Language {
     private fun prefs(context: Context) = context.getSharedPreferences("language", Context.MODE_PRIVATE)
@@ -60,7 +58,7 @@ fun LanguagePicker(code: String = "01") {
     val language = LocalConfiguration.current.locales[0].language.takeIf { it in listOf("zh", "ja") } ?: "en"
     SectionHeading(code, stringResource(R.string.details_language))
     Module {
-        Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+        ActionGroup(3, Modifier.selectableGroup()) { item ->
             for ((tag, label) in listOf("zh" to R.string.language_chinese, "en" to R.string.language_english, "ja" to R.string.language_japanese)) {
                 val active = language == tag
                 Key(
@@ -69,7 +67,7 @@ fun LanguagePicker(code: String = "01") {
                         Language.choose(context, tag)
                         if (!active && Build.VERSION.SDK_INT < 33) activity?.recreate()
                     },
-                    modifier = Modifier.weight(1f).semantics { selected = active },
+                    modifier = item.semantics { selected = active },
                     fill = if (active) Signal.hero else null,
                 )
             }

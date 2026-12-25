@@ -5,6 +5,26 @@ import kotlin.test.*
 import kotlinx.coroutines.runBlocking
 
 class AvatarApiTest {
+    @Test fun pairedVideoVariantsOnly() = runBlocking {
+        val url = "/api/gadget/identity/avatar?clip=idle"
+        val variants = """{"idle":{"light":"$url"},"waking":{"dark":"$url"},"working":{"light":"https://invalid.example/"},"other":{"light":"$url"}}"""
+        val api = AvatarApi { path, _, _ ->
+            when (path) {
+                "/api/gadget/identity" -> HttpReply(200,
+                    """{"result":{"name":"  Mori  ","updated_ms":2,"avatar":{"image":{"light":"$url"},"video_variants":$variants}}}""".toByteArray())
+                url -> HttpReply(200, "1234ftypisom".toByteArray())
+                else -> error("unexpected path")
+            }
+        }
+        val key = requireNotNull(api.fetch(null)).first
+        assertNull(api.fetch(key))
+        assertEquals("Mori", api.displayName)
+        assertEquals(setOf("idle", "waking"), api.clips.keys)
+        assertEquals(12, api.video("idle").size)
+        assertFailsWith<NoSuchElementException> { api.video("working") }
+        Unit
+    }
+
     private fun identity(path: String = "/api/gadget/identity/avatar?id=2") =
         HttpReply(200, """{"result":{"updated_ms":5,"avatar":{"image":{"light":"$path"},"still_renditions":[256,512]}}}""".toByteArray())
 

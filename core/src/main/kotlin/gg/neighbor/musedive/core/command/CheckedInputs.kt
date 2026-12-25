@@ -31,6 +31,10 @@ internal open class CheckedInputs(private val delegate: PhoneActions, private va
         check()
         return delegate.scroll(forward)
     }
+    override suspend fun openRoute(route: DirectRoute, uri: String): Boolean {
+        check()
+        return delegate.openRoute(route, uri)
+    }
     override suspend fun openPage(page: SystemPage): Boolean {
         check()
         return delegate.openPage(page)

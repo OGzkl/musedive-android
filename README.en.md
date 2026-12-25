@@ -1,10 +1,10 @@
 # MuseHand for Android
 
-**CN.12.4 · versionCode 144** · [Changelog](CHANGELOG.md)
+**CN.13.0 · versionCode 145** · [Changelog](CHANGELOG.md)
 
-Tap the red-badged avatar to stop and pause control. Tap it again to allow new commands without replaying the interrupted task. During a task, the accessibility service requests key filtering to detect two Volume Down presses within 450 ms. Key events are not stored or consumed. System volume may change.
+Tap the red-badged avatar to stop and pause control. Resume from Home or Quick Settings. During a task, the accessibility service requests key filtering to detect two Volume Down presses within 450 ms. Key events are not stored or consumed. System volume may change.
 
-Release APKs support ARM64 (arm64-v8a) only. Voice and text requests now go to Muse online. The offline Chinese speech model and local shortcuts have been removed. CN.12.4 uses a new release certificate. Before uninstalling an older debug build, make sure you can pair again. Uninstalling erases local data.
+Release APKs support ARM64 (arm64-v8a) only. Voice and text requests now go to Muse online. The offline Chinese speech model and local shortcuts have been removed. CN.13.0 uses a different certificate from both CN.12.4 and debug builds. Before uninstalling either build, make sure you can pair again. Uninstalling erases local data.
 
 [简体中文](README.md) · [日本語](README.ja.md)
 
@@ -53,10 +53,8 @@ allow it: Settings › Apps › MuseHand › ⋮ › **Allow restricted settings
 4. **Microphone** and 5. **Notifications**: allow both.
 6. **Keep running in the background**: choose "Don't optimise" / "Unrestricted" for MuseHand.
 7. **Pair with Muse** (next section).
-8. **Your Muse avatar**. Tap Muse to talk or hold to hide without disconnecting. Drag to either side to
-   leave just the face visible. Tap the face to restore it. The **MUSE** Quick Settings tile and the home
-   screen switch show or hide Muse without starting the microphone. You can also talk using the notification,
-   the optional accessibility shortcut or the digital assistant.
+8. **Your Muse avatar**. After phone control ends, tap the small avatar at the edge to talk or hold it to open MuseHand or hide the avatar. The MUSE Quick Settings tile pauses or resumes control. You can also talk using the notification,
+   the digital assistant.
 9. **Start**: the link starts and stays on, with a notification showing its state, **Talk**, **Pause** and
    **Quit** (and **Stop** while Muse is working).
 

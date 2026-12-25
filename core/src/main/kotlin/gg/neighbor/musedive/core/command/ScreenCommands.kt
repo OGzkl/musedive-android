@@ -34,12 +34,24 @@ internal class ScreenCommands(
         return v.grid?.map { it and 0xf0f0f0 }?.toIntArray()
     }
     suspend fun screen(p: Params): JsonObject {
-        val snap = results.readable() ?: return fail("could not read the screen")
+        val first = results.readable()
+        val snap = first ?: run {
+            // One bounded, read-only recovery during window replacement. Never replay an input.
+            val event = phone.lastEventMs()
+            phone.awaitChange(clock, event, 90)
+            val policy = owner()
+            if (policy.paused || !phone.readiness().accessibility || policy.blocksAny(phone.visiblePackages()))
+                return fail(ActionCommands.BLOCKED)
+            results.readable() ?: return fail("could not read the screen")
+        }
         val initial = frames.state(snap)
         if (initial == null) history.clear()
         val key = frames.key(initial)
         val detailed = p.flag("detailed") == true
-        val compact = p.flag("compact") == true
+        val dsl = p.string("format") == "dsl"
+        if (p.has("format") && !dsl && p.string("format") != "json") return fail("invalid format")
+        if (dsl && (detailed || p.has("since_observation_id"))) return fail("use json for detailed or delta")
+        val compact = dsl || p.flag("compact") == true
         val layout = p.string("layout")
         if (p.has("layout") && layout !in setOf("cards", "chat")) return fail("invalid layout")
         fun serializeTree() = ScreenItems.toJson(snap.items, detailed, snap.height, p.string("prefer")?.take(100), compact, snap.packageName)
@@ -48,8 +60,13 @@ internal class ScreenCommands(
             "height" to JsonPrimitive(snap.height.roundToInt()),
             "tree_complete" to JsonPrimitive(!snap.incomplete),
         )
+        if (first == null) payload["recovered"] = JsonPrimitive(true)
         fun attachTree() {
-            if ("texts" in payload) return
+            if ("texts" in payload || "screen_dsl" in payload) return
+            if (dsl) {
+                frames.bind(ScreenDsl.attach(snap, payload, p.string("prefer")?.take(100)))
+                return
+            }
             val texts = serializeTree()
             payload["texts"] = texts
             payload["truncated"] = JsonPrimitive(snap.incomplete || (!compact && texts.size < snap.items.size))
@@ -134,7 +151,9 @@ internal class ScreenCommands(
             }
         }
         attachTree()
-        if (initial != null && frames.valid(initial)) history.update(p, key, payload, vision?.grid)
+        frames.attachFocus(snap, payload)
+        results.attachToasts(snap, payload)
+        if (!dsl && initial != null && frames.valid(initial)) history.update(p, key, payload, vision?.grid)
         else history.clear()
         return LinkResult.ok(JsonObject(payload))
     }

@@ -5,7 +5,6 @@ package gg.neighbor.musedive.a11y
 
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Handler
@@ -91,16 +90,6 @@ class MuseCursor(private val service: PilotAccessibilityService) {
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeJoin = Paint.Join.ROUND }
         private val origin = IntArray(2)
         private val density = resources.displayMetrics.density
-        private val arrow = Path().apply {
-            moveTo(0f, 0f)
-            lineTo(4f, 25f)
-            lineTo(10f, 19f)
-            lineTo(15f, 29f)
-            lineTo(20f, 26f)
-            lineTo(15f, 16f)
-            lineTo(24f, 15f)
-            close()
-        }
 
         init {
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
@@ -125,20 +114,26 @@ class MuseCursor(private val service: PilotAccessibilityService) {
             val x = m.x(now) / density
             val y = m.y(now) / density
             canvas.translate(x, y)
-            canvas.scale(if (x + 26 > width / density) -1f else 1f, if (y + 31 > height / density) -1f else 1f)
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = 4f
-            paint.color = 0xFF321A14.toInt()
-            paint.alpha = (125 * alpha).toInt()
-            canvas.drawPath(arrow, paint)
-            paint.strokeWidth = 2.5f
-            paint.color = android.graphics.Color.WHITE
-            paint.alpha = (255 * alpha).toInt()
-            canvas.drawPath(arrow, paint)
+            // Keep the actual contact point visible over both dark and light surfaces.
             paint.style = Paint.Style.FILL
             paint.color = ORANGE
+            paint.alpha = (48 * alpha).toInt()
+            canvas.drawCircle(0f, 0f, 14f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 7f
+            paint.color = 0xFF301E15.toInt()
+            paint.alpha = (115 * alpha).toInt()
+            canvas.drawCircle(0f, 0f, 13f, paint)
+            paint.strokeWidth = 5.5f
+            paint.color = android.graphics.Color.WHITE
             paint.alpha = (255 * alpha).toInt()
-            canvas.drawPath(arrow, paint)
+            canvas.drawCircle(0f, 0f, 13f, paint)
+            paint.strokeWidth = 3.5f
+            paint.color = ORANGE
+            paint.alpha = (255 * alpha).toInt()
+            canvas.drawCircle(0f, 0f, 13f, paint)
+            paint.style = Paint.Style.FILL
+            canvas.drawCircle(0f, 0f, 3.5f, paint)
             // No frames are needed while a stationary pointer waits for the fade.
             val age = now - m.start
             val still = if (m.swipe) age >= m.hold else age >= m.secondTap + 380

@@ -33,6 +33,7 @@ class PlanExecutor(
     private val owner: () -> OwnerPolicy = { OwnerPolicy() },
     private val typer: TextTyper = TextTyper(phone, clock),
     private val tuning: Tuning = Tuning(),
+    private val onStep: (Int, PilotPlan.Step) -> Unit = { _, _ -> },
     private val onCompleted: (Int, Int?) -> Unit = { _, _ -> },
 ) {
     data class Tuning(
@@ -69,6 +70,7 @@ class PlanExecutor(
             val started = clock.nowMs()
             val reason = try {
                 check()
+                onStep(index + 1, step)
                 perform(step, plan.steps.getOrNull(index + 1))
                 Reason.OK
             } catch (stop: Stop) {

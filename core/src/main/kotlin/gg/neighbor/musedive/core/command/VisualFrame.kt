@@ -47,7 +47,7 @@ internal class VisualFrame(private val phone: PhoneActions, private val clock: C
     private data class Frame(val id: String, val state: State, val at: Long, val width: Int, val height: Int, val crop: ScreenItem?)
     private var current: Frame? = null
 
-    private data class Observation(val id: String, val state: State, val at: Long, val items: List<ScreenItem>)
+    private data class Observation(val id: String, val state: State, val at: Long, val items: List<ScreenItem>, var refs: Map<String, Int> = emptyMap())
     private var observation: Observation? = null
 
     fun key(s: State?): String =
@@ -59,6 +59,32 @@ internal class VisualFrame(private val phone: PhoneActions, private val clock: C
         observation = Observation(id, state, clock.nowMs(), snap.items.map { it.copy(ref = null) })
         return id
     }
+    fun attachFocus(snap: ScreenSnapshot, out: MutableMap<String, JsonElement>) {
+        val index = snap.items.indexOfFirst { it.editable && it.focused && !it.password }
+        if (index < 0 || snap.protectedContent) return
+        val item = snap.items[index]
+        out["is_hint_only"] = JsonPrimitive(item.hint)
+        out["focused"] = JsonPrimitive(true)
+        val obs = observation ?: return
+        if (out["observation_id"] != JsonPrimitive(obs.id) || !item.enabled || item.scrollable ||
+            item.app != null && item.app != snap.packageName) return
+        val ref = if ("screen_dsl" in out) obs.refs.entries.firstOrNull { it.value == index }?.key ?: return
+            else "@${index + 1}".also { obs.refs = mapOf(it to index) }
+        out["focused_ref"] = JsonPrimitive(ref)
+    }
+
+    fun hasFreshImage(): Boolean = current?.let { clock.nowMs() - it.at in 0L..10000L && valid(it.state) } == true
+
+    fun bind(refs: Map<String, Int>) { observation?.refs = refs }
+
+    fun resolve(ref: String?, snap: ScreenSnapshot): ScreenItem? {
+        val old = observation ?: return null
+        val i = old.refs[ref] ?: return null
+        // Folded labels may originate in siblings. Reject even timer-normalized drift.
+        if (old.items != snap.items.map { it.copy(ref = null) }) return null
+        return snap.items[i]
+    }
+
     fun claim(id: String?, snap: ScreenSnapshot): Boolean {
         val old = observation ?: return false
         clear()
@@ -77,9 +103,9 @@ internal class VisualFrame(private val phone: PhoneActions, private val clock: C
     }
     fun stillValid(): Boolean = current?.state?.let(::valid) == true
     /** Cached pre-action signature requires zero intervening events so `screen_changed` stays exact. */
-    fun cachedSignature(): Int? =
-        observation?.state?.takeIf { valid(it, strict = true) }?.tree
-            ?: current?.state?.takeIf { valid(it, strict = true) }?.tree
+    fun cachedSignature(): State? =
+        observation?.state?.takeIf { valid(it, strict = true) }
+            ?: current?.state?.takeIf { valid(it, strict = true) }
 
     fun state(s: ScreenSnapshot): State? {
         val pkg = s.packageName ?: return null

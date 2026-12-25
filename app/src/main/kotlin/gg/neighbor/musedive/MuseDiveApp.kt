@@ -16,7 +16,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class MuseDiveApp : Application() {
     val prefs by lazy { AppPrefs(this) }
     val pairing by lazy { PairingStore(this) }
+    internal val journal by lazy { gg.neighbor.musedive.cue.TaskJournal(this) }
+    internal val chat by lazy { RecentChat(this, pairing::chatKey) }
     val status = AppStatus()
+    internal val motion by lazy { gg.neighbor.musedive.link.Motion(this) }
     val actionGate = gg.neighbor.musedive.core.command.CommandGate()
 
     override fun onCreate() {
@@ -52,10 +55,8 @@ class AppStatus {
 
     val link = MutableStateFlow<Link>(Link.Off)
     val talk = MutableStateFlow(TalkPhase.IDLE)
-    val heard = MutableStateFlow("")
     val draft = MutableStateFlow("")
     val textInFlight = MutableStateFlow(false)
-    val reply = MutableStateFlow("")
     /** Muse is acting on the phone: from its first command of a job until the finished notice. */
     val working = MutableStateFlow(false)
     /** A finished notice shown inside the app while it is in front, instead of a notification. */

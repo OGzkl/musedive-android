@@ -116,7 +116,7 @@ class MuseVoiceTest {
         repeat(5) { vad.feed(tone(70)) }
         repeat(4) { assertFalse(vad.feed(tone(480))) }
         assertTrue(vad.heardSpeech)
-        repeat(11) { assertFalse(vad.feed(tone(70))) }
+        repeat(24) { assertFalse(vad.feed(tone(70))) }
         assertTrue(vad.feed(tone(70)))
     }
 
@@ -136,7 +136,7 @@ class MuseVoiceTest {
         assertFalse(vad.heardSpeech)
         repeat(4) { vad.feed(tone(1000)) }
         assertTrue(vad.heardSpeech)
-        repeat(11) { assertFalse(vad.feed(tone(480))) }
+        repeat(24) { assertFalse(vad.feed(tone(480))) }
         assertTrue(vad.feed(tone(480)))
     }
 
@@ -160,7 +160,7 @@ class MuseVoiceTest {
         var tenths = 0
         while (!ended && tenths < 40) { ended = vad.feed(silence); tenths++ }
         assertTrue(ended)
-        assertTrue(tenths in 10..16, "after about 1.2 s of silence ($tenths tenths)")
+        assertTrue(tenths == 25, "after 2.5 s of silence ($tenths tenths)")
 
         val quietRoom = VoiceEndDetector(16000)
         val hum = ShortArray(1600) { (300 * sin(it * 0.05)).toInt().toShort() }
@@ -171,6 +171,16 @@ class MuseVoiceTest {
         var stopped = false
         repeat(300) { if (!stopped) stopped = longTalk.feed(speech) }
         assertTrue(stopped, "a turn ends at the length limit however long one talks")
+    }
+
+    @Test fun aMidSentencePauseExtendsTheNextPause() {
+        val vad = VoiceEndDetector(16000)
+        repeat(6) { assertFalse(vad.feed(tone(900))) }
+        repeat(21) { assertFalse(vad.feed(tone(20))) }
+        repeat(5) { assertFalse(vad.feed(tone(900))) }
+        repeat(31) { assertFalse(vad.feed(tone(20))) }
+        assertTrue(vad.feed(tone(20)))
+        assertEquals(51200, vad.trailingSilence)
     }
 
     private fun row(s: String) = MuseChatRow.parse(s)

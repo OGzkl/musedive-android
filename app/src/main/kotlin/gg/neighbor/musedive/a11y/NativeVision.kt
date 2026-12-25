@@ -57,6 +57,10 @@ internal class NativeVision(private val context: Context) {
             (Build.VERSION.SDK_INT >= 29 && power.currentThermalStatus >= PowerManager.THERMAL_STATUS_SEVERE)
     }
 
+    fun prepareOcr() {
+        if (!constrained()) LocalOcr.prepare()
+    }
+
     suspend fun analyze(image: Bitmap, v: VisionRequest, valid: () -> Boolean): String? =
         analyze(image, v, valid, takeOwnership = false, onConsumed = {})
 

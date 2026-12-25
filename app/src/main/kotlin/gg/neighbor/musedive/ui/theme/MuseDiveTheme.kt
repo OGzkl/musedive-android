@@ -4,6 +4,19 @@
 package gg.neighbor.musedive.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.waterfall
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
@@ -70,7 +83,14 @@ fun MuseDiveTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable ()
     )
     CompositionLocalProvider(LocalPalette provides palette) {
         MaterialTheme(colorScheme = colors, typography = type) {
-            CompositionLocalProvider(LocalContentColor provides palette.ink, content = content)
+            // Use the window for breakpoints, and follow the animated IME only during layout.
+            val safe = WindowInsets.systemBars.union(WindowInsets.displayCutout).union(WindowInsets.waterfall)
+            BoxWithConstraints(Modifier.fillMaxSize().background(palette.paper).windowInsetsPadding(safe)) {
+                val layout = AdaptiveLayout(maxWidth.value, maxHeight.value, LocalDensity.current.fontScale)
+                CompositionLocalProvider(LocalContentColor provides palette.ink, LocalLayout provides layout) {
+                    Box(Modifier.fillMaxSize().imePadding()) { content() }
+                }
+            }
         }
     }
 }

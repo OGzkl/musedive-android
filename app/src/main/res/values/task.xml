@@ -1,0 +1,18 @@
+<resources>
+    <string name="muse_welcome">Hi, I’m %1$s.\nWhat can I help you with today?</string>
+    <string name="dock_open">Open MuseHand</string>
+    <string name="dock_hide">Hide floating avatar</string>
+    <string name="dock_hint">Tap to talk, hold for options</string>
+    <string name="end_done">Phone actions finished with no reported errors.</string>
+    <string name="end_failed">Some steps failed. Please check the screen.</string>
+    <string name="end_stop">You stopped this task.</string>
+    <string name="end_pause">Control paused. You can take over now.</string>
+    <string name="end_lost">Muse disconnected. Check the last action.</string>
+    <string name="end_exit">The service stopped and ended the task.</string>
+    <string name="end_interrupted">The last task was interrupted. Check the last action.</string>
+    <string name="end_payment">Payment screen detected. Continue manually.</string>
+    <string name="end_access">Accessibility disconnected. The task stopped.</string>
+    <string name="end_timeout">The task timed out. Check the last action.</string>
+    <string name="end_blocked">Access to the app was blocked. The task ended.</string>
+    <string name="end_handoff">This step needs your input. Control is paused.</string>
+</resources>

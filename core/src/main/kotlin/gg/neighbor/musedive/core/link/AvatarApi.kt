@@ -9,15 +9,33 @@ import java.io.ByteArrayOutputStream
 class AvatarApi(private val get: suspend (String, List<MuseHeader>, Int) -> HttpReply?) {
     class Denied : Exception()
     var stage = "identity"
+    var clips: Map<String, String> = emptyMap()
+        private set
+    var displayName = ""
+        private set
+    var updated = ""
+        private set
+    private fun valid(path: String) = path.startsWith("/api/gadget/identity/avatar?") &&
+        path.length <= 511 && path.all { it.code in 33..126 && it != '#' && it != '\\' }
     private val range = Regex("""bytes (\d+)-(\d+)/(\d+)""", RegexOption.IGNORE_CASE)
 
     suspend fun fetch(previous: String?): Pair<String, ByteArray>? {
-        val id = read("/api/gadget/identity", emptyList(), 8192)
-        require(id.status == 200 && id.body.size <= 8192)
+        val id = read("/api/gadget/identity", emptyList(), 65536)
+        require(id.status == 200 && id.body.size <= 65536)
         stage = "identity-result"
         val result = requireNotNull(MuseJson.parseObject(id.body)?.obj("result"))
+        displayName = result.string("name").orEmpty().filterNot { it.isISOControl() || it in '\u202A'..'\u202E' }
+            .trim().take(64)
         stage = "avatar"
         val avatar = requireNotNull(result.obj("avatar"))
+        val variants = avatar.obj("video_variants")
+        updated = (result["updated_ms"] as? JsonPrimitive)?.contentOrNull.orEmpty()
+        clips = buildMap {
+            for (kind in listOf("waking", "working", "idle")) {
+                val pair = variants?.obj(kind) ?: continue
+                listOfNotNull(pair.string("light"), pair.string("dark")).firstOrNull(::valid)?.let { put(kind, it) }
+            }
+        }
         stage = "image"
         val image = requireNotNull(avatar.obj("image"))
         stage = "image-path"
@@ -25,7 +43,8 @@ class AvatarApi(private val get: suspend (String, List<MuseHeader>, Int) -> Http
             it.startsWith("/api/gadget/identity/avatar?") && it.length <= 511 &&
                 it.all { ch -> ch.code in 33..126 && ch != '#' && ch != '\\' }
         })
-        val sizes = (avatar["still_renditions"] as? JsonArray)?.mapNotNull {
+        val sizes = ((avatar["still_renditions"] as? JsonArray)
+            ?: (avatar.obj("still_renditions")?.get("sizes") as? JsonArray))?.mapNotNull {
             ((it as? JsonObject)?.get("size") ?: it) as? JsonPrimitive
         }?.mapNotNull { it.intOrNull }?.filter { it in 1..2048 }.orEmpty()
         val size = sizes.filter { it >= 384 }.minOrNull() ?: sizes.maxOrNull()
@@ -34,6 +53,16 @@ class AvatarApi(private val get: suspend (String, List<MuseHeader>, Int) -> Http
         val revision = (result["updated_ms"] as? JsonPrimitive)?.contentOrNull.orEmpty()
         val key = url + "\n" + revision
         if (revision.isNotBlank() && previous == key) return null
+        return key to download(url)
+    }
+
+    suspend fun video(kind: String): ByteArray {
+        val bytes = download(clips.getValue(kind))
+        require(bytes.size >= 12 && bytes.decodeToString(4, 8) == "ftyp")
+        return bytes
+    }
+
+    private suspend fun download(url: String): ByteArray {
         val out = ByteArrayOutputStream()
         var total = 8 * 1024 * 1024
         var tag: String? = null
@@ -48,7 +77,7 @@ class AvatarApi(private val get: suspend (String, List<MuseHeader>, Int) -> Http
                 continue
             }
             require(response.body.size in 1..chunk)
-            if (response.status == 200 && start == 0) return key to response.body
+            if (response.status == 200 && start == 0) return response.body
             require(response.status == 206)
             val fields = requireNotNull(range.matchEntire(response.header("content-range").orEmpty())).groupValues
             val length = fields[3].toInt()
@@ -63,7 +92,7 @@ class AvatarApi(private val get: suspend (String, List<MuseHeader>, Int) -> Http
                 fields[2].toInt() == start + response.body.size - 1 && fields[2].toInt() <= minOf(end, total - 1))
             out.write(response.body)
         }
-        return key to out.toByteArray()
+        return out.toByteArray()
     }
 
     private suspend fun read(path: String, headers: List<MuseHeader>, limit: Int): HttpReply {

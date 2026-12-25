@@ -1,7 +1,10 @@
 package gg.neighbor.musedive.a11y
 
 import android.app.KeyguardManager
-import android.app.AlertDialog
+import gg.neighbor.musedive.ui.MainActivity
+import gg.neighbor.musedive.ui.theme.AdaptiveLayout
+import gg.neighbor.musedive.talk.TalkTrigger
+import gg.neighbor.musedive.AppStatus
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.widget.Toast
 import android.content.*
@@ -11,25 +14,35 @@ import android.os.SystemClock
 import android.view.*
 import android.view.WindowManager.LayoutParams as Params
 import gg.neighbor.musedive.R
-import gg.neighbor.musedive.avatar.*
 import gg.neighbor.musedive.core.cue.TalkPhase
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
-import gg.neighbor.musedive.talk.TalkTrigger
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 
-internal class MuseCompanion(private val service: PilotAccessibilityService) : View(service) {
+internal class MuseCompanion(
+    private val service: PilotAccessibilityService,
+    private val linked: () -> Boolean = { service.museDive.pairing.paired.value && MuseLinkService.running.value &&
+        service.museDive.status.link.value == AppStatus.Link.Ready },
+) : android.widget.FrameLayout(service) {
+    private val video = gg.neighbor.musedive.ui.MotionView(service, loop = true)
+    init {
+        setWillNotDraw(false)
+        addView(video, LayoutParams(1, 1, Gravity.CENTER))
+    }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val size = (minOf(measuredWidth, measuredHeight) * .86f).toInt()
+        val exact = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+        video.measure(exact, exact)
+    }
     private val app = service.museDive
     private val wm = service.getSystemService(WindowManager::class.java)
     private val display = DisplayInfo(service)
     private val position = service.getSharedPreferences("avatar_position", Context.MODE_PRIVATE)
     private var fx = position.getFloat("x", 1f)
     private var fy = position.getFloat("y", .23f)
-    private var tucked = position.getBoolean("tucked", false)
-    private var peeking = false
-    private var suppressed = false
-    private val flagsBase = Params.FLAG_NOT_FOCUSABLE or Params.FLAG_NOT_TOUCH_MODAL
+    private val flagsBase = Params.FLAG_NOT_FOCUSABLE or Params.FLAG_NOT_TOUCH_MODAL or Params.FLAG_HARDWARE_ACCELERATED
     private val params = Params(0, 0, Params.TYPE_ACCESSIBILITY_OVERLAY, flagsBase, PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.LEFT
         title = "MuseHand avatar"
@@ -44,6 +57,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
 
     fun start() {
+        scope.launch { app.motion.overlay.collect { video.show(it) } }
         scope.launch { app.pairing.portrait.face.collect { invalidate() } }
         screen.value = service.getSystemService(PowerManager::class.java).isInteractive &&
             !service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
@@ -53,10 +67,10 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
             addAction(Intent.ACTION_USER_PRESENT)
         })
         val visibility = combine(app.prefs.agreed, app.pairing.paired, MuseLinkService.running,
-            app.status.appInFront, screen) { _, _, _, _, _ -> Unit }
-        val control = combine(app.prefs.policy, app.prefs.showTaskAvatar, app.status.working) { _, _, _ -> Unit }
+            screen) { _, _, _, _ -> Unit }
+        val control = combine(app.prefs.policy, app.status.working, app.journal.dock) { _, _, _ -> Unit }
         scope.launch {
-            combine(visibility, control, app.prefs.showAvatar, app.status.talk) { _, _, _, _ -> Unit }
+            combine(visibility, control, app.status.link) { _, _, _ -> Unit }
                 .collect { refresh() }
         }
     }
@@ -69,20 +83,16 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
 
     fun hide() {
+        removeCallbacks(openMenu)
         menu?.dismiss()
         touching = false
-        pressedBusy = false
-        removeCallbacks(longPress)
+        moving = false
         if (parent != null) wm.removeViewImmediate(this)
     }
 
-    private var look = MuseLook(MuseMode.IDLE)
     private var paused = false
     private var working = false
     private var touching = false
-    private var takeover = false
-    private var menu: AlertDialog? = null
-    private var cooldown: Job? = null
     private val shortcut = VolumeShortcut()
     private val busy get() = app.status.working.value
     internal val ownerTouching get() = touching
@@ -110,8 +120,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
 
     private fun takeOver() {
-        if (app.prefs.policy.value.paused) return
-        takeover = true
+        if (!busy || !linked() || app.prefs.policy.value.paused) return
         app.prefs.setPaused(true)
         app.actionGate.expireAll()
         service.edgeLight.clear()
@@ -120,27 +129,8 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
         Toast.makeText(service, "已停止操作，现在由你控制", Toast.LENGTH_SHORT).show()
     }
 
-    private fun showMenu() {
-        if (menu != null) return
-        val dialog = AlertDialog.Builder(service, android.R.style.Theme_Material_Light_Dialog_Alert)
-            .setTitle("已暂停屏幕控制")
-            .setMessage("恢复后只接收新指令，不会重新执行已中断的任务。")
-            .setNegativeButton("保持暂停", null)
-            .setPositiveButton("恢复控制") { _, _ ->
-                if (screen.value && app.prefs.agreed.value && !busy) app.prefs.setPaused(false)
-                else Toast.makeText(service, "请等待当前任务停止", Toast.LENGTH_SHORT).show()
-            }.create()
-        dialog.window?.setType(Params.TYPE_ACCESSIBILITY_OVERLAY)
-        dialog.setOnDismissListener { menu = null }
-        try {
-            dialog.show()
-            menu = dialog
-        } catch (_: WindowManager.BadTokenException) { /* Service unbound. */ }
-    }
-
-    internal fun update(enabled: Boolean, resident: Boolean, phase: TalkPhase, working: Boolean) {
+    internal fun update(enabled: Boolean, phase: TalkPhase, working: Boolean) {
         screen.value = enabled
-        app.prefs.setAvatar(resident)
         app.status.talk.value = phase
         app.status.working.value = working
         refresh()
@@ -148,56 +138,24 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
 
     private fun refresh() {
         paused = app.prefs.policy.value.paused
-        if (!paused) {
-            takeover = false
+        val enabled = screen.value && app.prefs.agreed.value && linked()
+        val wasWorking = working
+        working = enabled && busy && !paused
+        // The overlay observes only the initial outside down. It never intercepts the app's gesture.
+        params.flags = if (working) flagsBase or Params.FLAG_WATCH_OUTSIDE_TOUCH else flagsBase
+        filterKeys(working)
+        if (!enabled || (!working && !app.journal.dock.value)) return hide()
+        if (wasWorking != working) {
+            held = touching
+            moving = false
+            removeCallbacks(openMenu)
             menu?.dismiss()
         }
-        val enabled = screen.value && app.prefs.agreed.value
-        val linked = app.pairing.paired.value && MuseLinkService.running.value
-        val resident = app.prefs.showAvatar.value
-        val phase = app.status.talk.value
-        if (busy || paused) {
-            cooldown?.cancel()
-            cooldown = null
-            working = busy && !paused
-        } else if (working && cooldown == null) {
-            cooldown = scope.launch {
-                delay(800)
-                working = false
-                cooldown = null
-                refresh()
-            }
-        }
-        filterKeys(enabled && working)
-        if (!enabled || (!linked && !working && !takeover) ||
-            (app.status.appInFront.value && !working && !takeover)) return hide()
-        val active = phase != TalkPhase.IDLE
-        if (!resident && tucked) setTucked(false)
-        if (!active || resident) suppressed = false
-        val visible = when {
-            paused -> resident || (takeover && app.prefs.showTaskAvatar.value)
-            working -> resident || app.prefs.showTaskAvatar.value
-            else -> !suppressed && (resident || active)
-        }
-        if (!visible) return hide()
-        peeking = tucked && !active && !working && !paused
-        if (working || paused) removeCallbacks(longPress)
-        look = MuseLook(when (phase) {
-            TalkPhase.IDLE -> if (working) MuseMode.THINKING else MuseMode.IDLE
-            TalkPhase.PREPARING -> MuseMode.BOOT
-            TalkPhase.LISTENING -> MuseMode.LISTENING
-            TalkPhase.ANSWERING -> MuseMode.SPEAKING
-            else -> MuseMode.THINKING
-        }, working)
         contentDescription = service.getString(when {
             working -> R.string.avatar_takeover
             paused -> R.string.avatar_paused
-            peeking -> R.string.avatar_show
-            phase == TalkPhase.LISTENING -> R.string.home_send
-            else -> R.string.home_talk
+            else -> R.string.dock_hint
         })
-        params.width = dp(if (working || paused) 84 else if (active) 124 else if (peeking) 48 else 84)
-        params.height = params.width
         place()
         if (parent == null) {
             try {
@@ -211,6 +169,10 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
 
     private fun hintIfNeeded() {
+        if (!working && !position.getBoolean("dock_hint", false)) {
+            position.edit().putBoolean("dock_hint", true).apply()
+            Toast.makeText(service, R.string.dock_hint, Toast.LENGTH_SHORT).show()
+        }
         if (working && !position.getBoolean("takeover_hint", false)) {
             position.edit().putBoolean("takeover_hint", true).apply()
             Toast.makeText(service, "点击悬浮角色，随时中断", Toast.LENGTH_SHORT).show()
@@ -218,21 +180,26 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
 
     private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
+    private fun travelHeight(height: Int) =
+        (height - params.height - minOf(dp(112), height / 4)).coerceAtLeast(1)
+
     private fun place(dx: Float = 0f, dy: Float = 0f) {
         val size = display.sizePx()
+        val shortSide = minOf(size.x, size.y) / resources.displayMetrics.density
+        params.width = dp(AdaptiveLayout.overlayDp(shortSide, working))
+        params.height = params.width
         val w = (size.x - params.width - dp(16)).coerceAtLeast(1)
-        val h = (size.y - params.height - dp(112)).coerceAtLeast(1)
+        val h = travelHeight(size.y)
         fx = (fx + dx / w).coerceIn(0f, 1f)
         fy = (fy + dy / h).coerceIn(0f, 1f)
-        params.x = if (peeking) {
-            if (fx < .5f) 0 else size.x - params.width
-        } else dp(8) + (fx * w).toInt()
+        params.x = if (working || moving) dp(8) + (fx * w).toInt() else if (fx < .5f) 0 else size.x - params.width
         params.y = dp(8) + (fy * h).toInt()
         if (parent != null) wm.updateViewLayout(this, params)
     }
 
     override fun onConfigurationChanged(config: android.content.res.Configuration) {
         super.onConfigurationChanged(config)
+        DisplayInfo.Cache.invalidate()
         place()
     }
 
@@ -241,12 +208,6 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     private var moving = false
     private val slop = ViewConfiguration.get(service).scaledTouchSlop
     private var held = false
-    private val longPress = Runnable { if (!moving && isAttachedToWindow) performLongClick() }
-
-    private fun setTucked(value: Boolean) {
-        tucked = value
-        position.edit().putBoolean("tucked", value).putFloat("x", fx).putFloat("y", fy).apply()
-    }
 
     /** Check the actual window after relayout, including system bar offsets. */
     suspend fun makeRoom(x: Float, y: Float, endX: Float, endY: Float): Boolean {
@@ -268,7 +229,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
                 val candidates = listOf(1f - fx to fy, 0f to 0f, 1f to 0f, 0f to 1f, 1f to 1f)
                 val next = candidates.firstOrNull { (u, v) ->
                     !hits(dx + dp(8) + (u * (size.x - params.width - dp(16))).toInt(),
-                        dy + dp(8) + (v * (size.y - params.height - dp(112))).toInt())
+                        dy + dp(8) + (v * travelHeight(size.y)).toInt())
                 } ?: return false
                 fx = next.first
                 fy = next.second
@@ -281,26 +242,47 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
 
     init {
         setOnClickListener {
-            when (avatarAction(app.prefs.policy.value.paused, working || busy || pressedBusy, peeking)) {
-                AvatarAction.TAKE_OVER -> takeOver()
-                AvatarAction.PAUSE_MENU -> showMenu()
-                AvatarAction.SHOW -> { setTucked(false); refresh() }
-                AvatarAction.TALK -> TalkTrigger.press(service)
+            when {
+                working -> takeOver()
+                paused -> showActions()
+                linked() && !busy -> TalkTrigger.press(service)
             }
         }
         setOnLongClickListener {
-            if (working || busy || paused) return@setOnLongClickListener false
-            held = true
-            suppressed = true
-            setTucked(false)
-            app.prefs.setAvatar(false)
-            hide()
-            true
+            if (working || busy) false else {
+                held = true
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                showActions()
+                true
+            }
         }
     }
 
-    private var pressedBusy = false
+    private var menu: DockMenu? = null
+    private val openMenu = Runnable { if (!working && touching && !moving && isAttachedToWindow) performLongClick() }
+
+    private fun showActions() {
+        if (menu != null || working || !linked() || !app.journal.dock.value) return
+        val actions = mutableListOf<Pair<Int, () -> Unit>>()
+        if (paused) actions.add(R.string.action_resume to {
+            if (!busy && screen.value && app.prefs.agreed.value) app.prefs.setPaused(false)
+        })
+        actions.add(R.string.dock_open to {
+            service.startActivity(Intent(service, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        })
+        actions.add(R.string.dock_hide to { app.journal.dock.value = false; refresh() })
+        val dialog = DockMenu(service, actions) { !busy && screen.value && linked() }
+        dialog.setOnDismissListener { menu = null }
+        try { dialog.show(); menu = dialog } catch (_: WindowManager.BadTokenException) { }
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
+            if (working && busy && event.deviceId > 0 && event.device?.isVirtual == false &&
+                event.isFromSource(android.view.InputDevice.SOURCE_TOUCHSCREEN)) service.externalTouch()
+            return false
+        }
         touching = event.actionMasked != MotionEvent.ACTION_UP && event.actionMasked != MotionEvent.ACTION_CANCEL
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -308,37 +290,31 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
                 y0 = event.rawY
                 moving = false
                 held = false
-                pressedBusy = working || busy
-                if (!pressedBusy && !paused) postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                if (!working) postDelayed(openMenu, ViewConfiguration.getLongPressTimeout().toLong())
             }
             MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP -> {
+                if (event.actionMasked == MotionEvent.ACTION_UP) removeCallbacks(openMenu)
                 if (held) return true
                 val dx = event.rawX - x0
                 val dy = event.rawY - y0
                 if (moving || dx * dx + dy * dy > slop * slop) {
-                    removeCallbacks(longPress)
-                    if (peeking) {
-                        setTucked(false)
-                        refresh()
-                    }
+                    removeCallbacks(openMenu)
                     moving = true
                     place(dx, dy)
                     x0 = event.rawX
                     y0 = event.rawY
                 }
                 if (event.actionMasked == MotionEvent.ACTION_UP) {
-                    removeCallbacks(longPress)
                     if (moving) {
-                        val edge = event.rawX <= dp(28) || event.rawX >= display.sizePx().x - dp(28)
-                        setTucked(edge && !paused && !working && look.mode == MuseMode.IDLE)
-                        refresh()
+                        moving = false
+                        place()
+                        position.edit().putFloat("x", fx).putFloat("y", fy).apply()
                     } else performClick()
-                    pressedBusy = false
                 }
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {
-                pressedBusy = false
-                removeCallbacks(longPress)
+                removeCallbacks(openMenu)
+                moving = false
                 held = true
             }
         }
@@ -378,38 +354,37 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
             canvas.drawArc(c-r*.2f, c+r*.08f, c+r*.2f, c+r*.32f, 15f, 150f, false, paint)
             paint.style = Paint.Style.FILL
         }
-        if (working || paused) {
-            val accent = if (paused) 0xffb45a00.toInt() else 0xffcd283e.toInt()
-            paint.color = accent
-            paint.style = Paint.Style.STROKE
-            paint.strokeWidth = side * .04f
-            if (working) {
-                paint.alpha = 170 + (80 * kotlin.math.sin(SystemClock.uptimeMillis() * .005)).toInt()
-                postInvalidateDelayed(40)
-            }
-            canvas.drawCircle(c, c, side * .46f, paint)
-            paint.style = Paint.Style.FILL
-            val b = side * .8f
-            val s = side * .064f
-            paint.color = Color.WHITE
-            canvas.drawCircle(b, b, s * 2.6f, paint)
-            paint.color = accent
-            canvas.drawCircle(b, b, s * 2.2f, paint)
-            paint.color = Color.WHITE
+    }
+
+    override fun dispatchDraw(canvas: Canvas) {
+        super.dispatchDraw(canvas)
+        val side = width.toFloat()
+        val c = side / 2
+        if (!working) {
             if (paused) {
-                canvas.drawRect(b-s, b-s, b-s*.3f, b+s, paint)
-                canvas.drawRect(b+s*.3f, b-s, b+s, b+s, paint)
-            } else canvas.drawRoundRect(b-s, b-s, b+s, b+s, s*.2f, s*.2f, paint)
-        } else if (!peeking) {
-            paint.color = Color.WHITE
-            canvas.drawCircle(side*.8f, side*.8f, side*.092f, paint)
-            paint.color = when (look.mode) {
-                MuseMode.LISTENING -> Color.rgb(36, 122, 236)
-                MuseMode.SPEAKING -> Color.rgb(158, 85, 210)
-                MuseMode.THINKING, MuseMode.BOOT -> Color.rgb(221, 137, 40)
-                else -> Color.rgb(41, 165, 101)
+                paint.color = 0xffb45a00.toInt()
+                canvas.drawCircle(side*.8f, side*.8f, side*.13f, paint)
+                paint.color = Color.WHITE
+                for (x in listOf(.75f, .82f))
+                    canvas.drawRect(side*x, side*.74f, side*(x+.035f), side*.86f, paint)
             }
-            canvas.drawCircle(side*.8f, side*.8f, side*.068f, paint)
+            return
         }
+        val accent = 0xffcd283e.toInt()
+        paint.color = accent
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = side * .04f
+        paint.alpha = 170 + (80 * kotlin.math.sin(SystemClock.uptimeMillis() * .005)).toInt()
+        postInvalidateDelayed(40)
+        canvas.drawCircle(c, c, side * .46f, paint)
+        paint.style = Paint.Style.FILL
+        val b = side * .8f
+        val s = side * .064f
+        paint.color = Color.WHITE
+        canvas.drawCircle(b, b, s * 2.6f, paint)
+        paint.color = accent
+        canvas.drawCircle(b, b, s * 2.2f, paint)
+        paint.color = Color.WHITE
+        canvas.drawRoundRect(b-s, b-s, b+s, b+s, s*.2f, s*.2f, paint)
     }
 }

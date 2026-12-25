@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.widthIn
 
 /** A signal lamp: lit with a soft glow, or a dark socket. */
 @Composable
@@ -52,7 +53,7 @@ fun Module(modifier: Modifier = Modifier, content: @Composable ColumnScope.() ->
         modifier
             .fillMaxWidth()
             .background(LocalPalette.current.surface, ContinuousShape(Radius.module))
-            .padding(Space.l),
+            .padding(LocalLayout.current.panelPadding),
         verticalArrangement = Arrangement.spacedBy(Space.s),
         content = content,
     )
@@ -87,7 +88,7 @@ fun StatusRow(name: String, ok: Boolean, value: String, onOff: String, raw: Stri
             Spacer(Modifier.width(Space.s + Space.xs))
             Text(name, style = MuseType.note, modifier = Modifier.weight(1f))
             Spacer(Modifier.width(Space.s))
-            Text(value, style = MuseType.note, color = palette.ink2)
+            Text(value, Modifier.widthIn(max = LocalLayout.current.pageWidth * .38f), style = MuseType.note, color = palette.ink2)
         }
         raw?.let { Text(it, style = MuseType.mono, color = palette.ink2, modifier = Modifier.padding(start = 20.dp, top = 2.dp)) }
     }
@@ -101,7 +102,7 @@ fun ActionRow(title: String, onClick: () -> Unit, outward: Boolean = true, enabl
         Modifier
             .fillMaxWidth()
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .defaultMinSize(minHeight = 44.dp)
+            .defaultMinSize(minHeight = 48.dp)
             .padding(vertical = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {

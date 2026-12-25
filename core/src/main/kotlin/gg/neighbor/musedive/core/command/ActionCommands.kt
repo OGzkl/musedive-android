@@ -22,7 +22,7 @@ internal class ActionCommands(
     private val frames: VisualFrame,
 ) {
     /** With [focus], only taps and waits for quiet: `phone.type` reads the field next. */
-    suspend fun tap(p: Params, focus: Boolean = false): JsonObject {
+    suspend fun tap(p: Params, focus: Boolean = false, onTarget: (ScreenItem) -> Unit = {}): JsonObject {
         val snap = results.readable() ?: return fail("could not read screen for label")
         if (snap.incomplete || snap.protectedContent) return fail("incomplete or protected screen")
         val filtered = TargetFilter.used(p)
@@ -32,6 +32,11 @@ internal class ActionCommands(
         val window = phone.windowId()
         val event = phone.lastEventMs()
         val rotation = phone.rotation()
+        val referenced = if (p.has("ref")) {
+            if (!p.has("observation_id") || filtered || listOf("x", "y", "label", "resource_id", "index",
+                    "frame_id", "image_x", "image_y", "handle").any(p::has)) return fail("ref requires only observation_id")
+            frames.resolve(p.string("ref"), snap) ?: return fail("stale or invalid ref")
+        } else null
         val bound = p.has("observation_id")
         if (bound && !frames.claim(p.string("observation_id"), snap)) return fail("stale observation")
         if (p.has("index") && (!bound || (!filtered && p.label() == null) || p.has("resource_id")))
@@ -44,7 +49,11 @@ internal class ActionCommands(
         }
         if (p.has("resource_id") && id.isNullOrBlank()) return fail("invalid resource")
         val visual = p.has("frame_id") || p.has("image_x") || p.has("image_y")
-        val raw: Point = if (p.has("handle")) {
+        val raw: Point = if (referenced != null) {
+            if (focus && !referenced.editable) return fail("ref is not editable")
+            target = referenced
+            Point(referenced.centerX, referenced.centerY)
+        } else if (p.has("handle")) {
             if (!bound || focus || filtered || visual || id != null || listOf("x", "y", "label", "index").any(p::has))
                 return fail("handle requires observation_id and no other selector")
             val hit = snap.items.singleOrNull {
@@ -96,13 +105,14 @@ internal class ActionCommands(
             else -> TapKind.Single
         }
         val fixedMs = p.number("wait_s")?.coerceIn(0.1, 5.0)?.let { (it * 1000).toLong() }
-        val before = TreeSignature.of(snap)
+        val before = results.signatureOf(snap)
         val start = clock.nowMs()
         if (window < 0 || window != phone.windowId() || (phone.strictFreshness && event != phone.lastEventMs()) ||
             rotation != phone.rotation() || snap.packageName != phone.activePackage() ||
             owner().paused || owner().blocksAny(phone.visiblePackages())) return fail("screen changed before tap")
         val beforeFocus = if (focus) phone.focusedField() else null
         val beforeInputEpoch = if (focus) phone.inputEpoch() else 0L
+        if (focus && referenced != null) onTarget(referenced)
         val via = phone.tap(goal.x, goal.y, kind, target) ?: return fail("tap failed: the touch could not be delivered")
         val fields = mapOf(
             "tapped_x" to JsonPrimitive(goal.x.roundToInt()),
@@ -115,6 +125,8 @@ internal class ActionCommands(
         if (focus) {
             val limit = if (beforeFocus == null) FOCUS_TAP_WAIT_MS else minOf(phone.speed.quietMs, FOCUS_SWITCH_WAIT_MS)
             TargetResolver.awaitFocusArrival(phone, clock, beforeFocus, beforeInputEpoch, limit)
+            // The IME can change the input epoch after the first focus event. Bind the field only once quiet.
+            if (referenced != null && !referenced.focused) Settle.waitForQuiet(phone, clock, start)
             return LinkResult.ok(JsonObject(fields))
         }
         return results.finish(start, before, fields, fixedMs, expect = Expectation.from(p))
@@ -178,7 +190,42 @@ internal class ActionCommands(
         return results.finish(start, before, fields, verified = reached, error = report.failureText(1))
     }
 
+    private val routes = RouteMemory()
+
+    private suspend fun direct(p: Params): JsonObject {
+        val uri = p.string("uri") ?: return fail("invalid uri")
+        val route = DirectRoute.find(p.string("package"), uri) ?: return fail("route not allowed")
+        if (p.has("page") || p.has("name") && p.string("name") != route.pkg)
+            return fail("conflicting route selectors")
+        if (route.pkg in owner().blockedPackages) return fail(BLOCKED)
+        val remembered = routes.recent(route, clock.nowMs())
+        suspend fun installed() = phone.launcherApps().firstOrNull { it.packageName == route.pkg }
+        // A remembered direct path skips launcher enumeration, never Android's package/export check.
+        val app = if (remembered == true) null else installed() ?: return fail("target app not installed")
+        val before = results.signature()
+        val start = clock.nowMs()
+        if (route.pkg in owner().blockedPackages) return fail(BLOCKED)
+        val direct = remembered != false && phone.openRoute(route, uri)
+        if (!direct) {
+            val fallback = app ?: installed() ?: return fail("target app not installed")
+            if (route.pkg in owner().blockedPackages || !phone.launch(fallback))
+                return fail("route unavailable and launcher failed")
+        }
+        if (!waitUntil(OPEN_WAIT_MS) { phone.activePackage() == route.pkg })
+            return fail("target app not in foreground; observe before retrying")
+        if (remembered != false) routes.remember(route, direct, clock.nowMs())
+        val fields = mapOf(
+            "package" to JsonPrimitive(route.pkg),
+            "via" to JsonPrimitive(if (direct) "deep_link" else "launcher_fallback"),
+            "route_reused" to JsonPrimitive(remembered != null),
+            "outcome" to JsonPrimitive("foreground_only"),
+            "next" to JsonPrimitive(if (direct) "verify_destination" else "navigate_from_current_screen"),
+        )
+        return results.finish(start, before, fields, expect = Expectation.from(p))
+    }
+
     suspend fun open(p: Params): JsonObject {
+        if (p.has("uri") || p.has("package")) return direct(p)
         val rawPage = p.string("page")?.trim()?.ifEmpty { null }
         if (p.has("page") && rawPage == null) return fail("invalid system page")
         val explicitPage = if (rawPage != null) SystemPage.parse(rawPage) ?: return fail("unknown system page: $rawPage") else null

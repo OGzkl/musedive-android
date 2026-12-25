@@ -39,6 +39,22 @@ class DetailsShots {
         }
     }
 
+    @Test fun commandAndBlockListsOpenSeparately() {
+        compose.setContent {
+            gg.neighbor.musedive.ui.theme.MuseDiveTheme {
+                DetailsScreen(setup, {}, {}, {})
+            }
+        }
+        compose.onNodeWithText("No commands yet").assertDoesNotExist()
+        compose.onNodeWithText("Last commands ·", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("No commands yet").assertIsDisplayed()
+        compose.onNodeWithText("‹ Back").performClick()
+        compose.onNodeWithText("Blocked apps ·", substring = true).performScrollTo().performClick()
+        compose.onNodeWithText("Search apps or packages").assertIsDisplayed()
+        compose.onNodeWithText("‹ Back").performClick()
+        compose.onNodeWithText("Blocked apps ·", substring = true).assertIsDisplayed()
+    }
+
     @Test fun incompleteSetupGuardsStartAndPairing() {
         var visits = 0
         compose.setContent {

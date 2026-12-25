@@ -40,10 +40,13 @@ object Settle {
         actionMs: Long,
         verified: Boolean = false,
         beforeStructural: Int? = null,
+        onStable: ((ScreenSnapshot) -> Unit)? = null,
     ): Boolean {
         val speed = phone.speed
         val fastPath = speed != ActionSpeed.STABLE
-        val probeStart = if (fastPath) maxOf(FAST_PROBE_START_MS, speed.quietMs) else maxOf(STRUCTURAL_PROBE_START_MS, speed.quietMs * 2)
+        val adaptive = fastPath && !verified && beforeStructural != null && onStable != null
+        val probeStart = if (fastPath) maxOf(FAST_PROBE_START_MS, speed.quietMs)
+            else maxOf(STRUCTURAL_PROBE_START_MS, speed.quietMs * 2)
         val probeGap = if (fastPath) minOf(speed.quietMs, 100L) else speed.quietMs
         var stableKey: Triple<String?, Int, Int>? = null
         var lastProbeMs: Long? = null
@@ -54,23 +57,29 @@ object Settle {
                 Decision.SETTLED -> return true
                 Decision.CAPPED -> return false
                 Decision.WAITING -> {
-                    if (latest > actionMs && now - actionMs >= probeStart && (lastProbeMs == null || now - lastProbeMs >= probeGap)) {
+                    // Some apps update the tree without sending an accessibility event.
+                    val silent = adaptive && latest <= actionMs && (lastProbeMs == null || stableKey != null)
+                    if ((latest > actionMs || silent) && now - actionMs >= probeStart && (lastProbeMs == null || now - lastProbeMs >= probeGap)) {
                         val snap = phone.snapshot()
                         lastProbeMs = clock.nowMs()
-                        if (snap != null && !snap.incomplete && snap.items.isNotEmpty()) {
+                        if (snap != null && !snap.incomplete && !snap.protectedContent && snap.items.isNotEmpty()) {
                             val sig = TreeSignature.structural(snap)
                             val key = Triple(snap.packageName, phone.windowId(), sig)
-                            if (key == stableKey && (!fastPath || beforeStructural == null || sig != beforeStructural)) {
+                            val changed = beforeStructural == null || sig != beforeStructural
+                            if (key == stableKey && (!fastPath || changed)) {
+                                if (phone.lastEventMs() == latest && phone.activePackage() == snap.packageName &&
+                                    phone.visiblePackages() == snap.visiblePackages) onStable?.invoke(snap)
                                 return true
                             }
-                            stableKey = key
+                            stableKey = key.takeUnless { silent && !changed }
                         } else {
                             stableKey = null
                         }
                     }
                     val ready = if (verified || latest > actionMs) latest + speed.quietMs else actionMs + speed.firstMs
                     val remaining = minOf(ready, actionMs + CAP_MS) - clock.nowMs()
-                    if (remaining > 0) phone.awaitChange(clock, latest, remaining.coerceIn(1L, 100L))
+                    val probeIn = if (silent) (lastProbeMs?.plus(probeGap) ?: (actionMs + probeStart)) - now else 100L
+                    if (remaining > 0) phone.awaitChange(clock, latest, minOf(remaining, probeIn).coerceIn(1L, 100L))
                 }
             }
         }

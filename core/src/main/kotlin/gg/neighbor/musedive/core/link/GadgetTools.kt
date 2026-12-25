@@ -22,7 +22,7 @@ object GadgetTools {
     const val SCREEN_UPLOAD_PATH = "gadget-data/android-screen.jpg"
 
     private const val RESULT =
-        " Reuse returned texts, settled and screen_changed; use expect_* to verify in one turn or phone.run for multi-step flows."
+        " Reuse texts; check exec_status, settled and screen_changed. On loop_warning change strategy. Verify with expect_*."
 
     val commands: JsonObject = buildJsonObject {
         tool("camera.capture", "Capture a JPEG of the screen (Android 11+) for icons or images.", 30000,
@@ -31,8 +31,9 @@ object GadgetTools {
                 param("region", "string", "Optional normalized crop left,top,right,bottom.")
             })
         tool("phone.screen",
-            "Read screen dp size and accessibility texts (centre x,y and size w,h). Prefer compact=true for low tokens; request images only when visual layout is needed.", 30000,
+            "Read screen dp size and accessibility texts (centre x,y and size w,h). Prefer format=dsl for short refs; request images only when visual layout is needed.", 30000,
             optional = {
+                param("format", "string", "dsl for screen_dsl with @refs, json (default) for texts, detailed or delta.")
                 param("compact", "boolean", "Collapse list rows and shorten IDs (recommended for lower tokens).")
                 param("detailed", "boolean", "Add roles, list positions and single-use handles.")
                 param("since_observation_id", "string", "Return compact text_delta relative to the previous observation.")
@@ -83,8 +84,10 @@ object GadgetTools {
                 param("speed", "integer", "Gesture speed 1..40 (default 12).")
             })
         tool("phone.open", "Open an installed app by label/package, or jump directly to a Settings sub-page via page.$RESULT", 45000,
-            required = { param("name", "string", "App launcher label or package name.") },
             optional = {
+                param("name", "string", "Launcher name or package. Use name, page OR uri+package.")
+                param("package", "string", "Exact installed target package for uri.")
+                param("uri", "string", "Allowlist: https://www.zhihu.com/hot, https://www.bilibili.com/v/popular/all, https://www.youtube.com/feed/subscriptions, https://play.google.com/store/apps, geo:lat,lon (Baidu/Google Maps), mailto: (empty Gmail draft). Check via and verify destination.")
                 param("page", "string", "Direct Settings sub-page: wifi, bluetooth, display, storage, sound, location, date, apps, accessibility, battery, notifications.")
             })
         tool("phone.home", "Go to the Home screen.$RESULT", 30000)
@@ -137,6 +140,8 @@ object GadgetTools {
                     param("expect_package", "string", "Wait until active package matches; returns expect_matched.")
                     param("expect_timeout_s", "number", "Assertion wait limit in seconds (0.5..10, default 3).")
                 }
+                if (name == "phone.tap" || name == "phone.type")
+                    param("ref", "string", "Single-use @N from screen_dsl or focused_ref. Include observation_id, no other selector. Type requires inp.")
                 if (name == "phone.tap" || name == "phone.wait") {
                     param("role", "string", "Exact class short name.")
                     param("within", "string", "Nearest ancestor resource ID.")

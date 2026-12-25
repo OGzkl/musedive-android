@@ -7,7 +7,7 @@ import android.content.Context
 import android.content.Intent
 import gg.neighbor.musedive.link.MuseLinkService
 
-/** Every talk trigger lands here: the floating avatar, the accessibility button, the notification, Assist. */
+/** Every talk trigger lands here: the floating avatar, the notification, Assist. */
 object TalkTrigger {
     /**
      * Straight to the running service when it already holds the microphone (the screen stays as it is); otherwise

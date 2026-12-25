@@ -3,7 +3,7 @@
     <string name="app_name">MuseHand</string>
     <string name="a11y_label">MuseHand</string>
     <string name="a11y_summary">Lets your Muse use this phone when you ask</string>
-    <string name="a11y_description">During a task, press Volume Down twice to take control. Key filtering detects this shortcut without storing keystrokes. MuseHand lets your own Muse read the text on your screen and tap, swipe, type and open apps when you ask it to. Screen content is sent over the internet to your Muse, which runs on Meta\'s servers, only for the command that needs it. The latest screenshot stays in your Muse\'s files (gadget-data/android-screen.jpg) until the next one replaces it; MuseHand itself stores nothing. Password fields are never read. MuseHand is not an assistive tool for disabilities.</string>
+    <string name="a11y_description">During a task, press Volume Down twice to take control. Key filtering detects this shortcut without storing keystrokes. MuseHand lets your own Muse read the text on your screen and tap, swipe, type and open apps when you ask it to. Screen content is sent over the internet to your Muse, which runs on Meta\'s servers, only for the command that needs it. The latest screenshot stays in your Muse\'s files (gadget-data/android-screen.jpg) until the next one replaces it; MuseHand encrypts local chat for 24 hours. Password fields are never read. MuseHand is not an assistive tool for disabilities.</string>
     <string name="tile_label">MUSE</string>
 
     <string name="channel_link">Muse link</string>
@@ -37,6 +37,23 @@
     <string name="talk_failed">Muse didn\'t answer. Try again.</string>
 
     <string name="work_working">Muse is working…</string>
+    <string name="task_summary">Last %1$d tasks · %2$d%% completed · %3$.1f steps avg</string>
+    <string name="task_last">Last task %1$d ms · local %2$d ms · %3$d steps · first command %4$s ms · recoveries %5$d</string>
+    <string name="task_percentiles">Command P50 %1$d ms · P95 %2$d ms</string>
+    <string name="task_parts">Reads %1$d · settling %2$d ms · vision %3$d ms (included above)</string>
+    <string name="chat_clear">Clear</string>
+    <string name="chat_clear_title">Clear local chat?</string>
+    <string name="chat_retention">Up to 60 messages are encrypted on this device for 24 hours. Clearing is permanent and does not affect Muse’s cloud chat.</string>
+    <string name="dock_quick">Quick actions</string>
+    <string name="dock_cancel">Dismiss</string>
+    <string name="live_step">Step %1$d/%2$d · %3$s</string>
+    <string name="live_tap">Tapping</string>
+    <string name="live_type">Typing</string>
+    <string name="live_swipe">Scrolling</string>
+    <string name="live_open">Opening</string>
+    <string name="live_nav">Navigating</string>
+    <string name="live_check">Checking</string>
+    <string name="live_busy">Working</string>
     <string name="work_working_body">Muse is using your phone. Tap Stop to end it.</string>
     <string name="result_reply_title">Muse</string>
     <string name="result_done">Done ✓</string>
@@ -59,9 +76,9 @@
     <string name="step_welcome_title">Welcome to MuseHand</string>
     <string name="step_welcome_body">Ask Muse to use this phone for you. Your own Muse can read the screen, tap, type and open apps when you ask.</string>
     <string name="step_disclosure_title">What MuseHand reads, and why</string>
-    <string name="step_disclosure_body">MuseHand uses Android\'s accessibility service to do what you ask Muse to do on this phone.\n\n• What it reads: the text and positions of what is on your screen, a screenshot when Muse asks to see it, and the text you ask it to type.\n\n• Why: so Muse can carry out your request on this phone.\n\n• Where it goes: over the internet to your own Muse, which runs on Meta\'s servers, and only for the command that needs it. The latest screenshot is also kept as a file in your Muse (gadget-data/android-screen.jpg) until the next one replaces it. MuseHand itself stores nothing and shares nothing with anyone else. Password fields are never read.\n\n• On this phone: if Muse presses the screenshot key, Android saves that screenshot to your photos like any other.\n\n• How to stop: Pause in Details or the notification, Stop while Muse is working, or turn MuseHand off in Settings › Accessibility.</string>
+    <string name="step_disclosure_body">MuseHand uses Android accessibility to read screen text and positions, tap, swipe, open apps and type on request. It skips password fields.\n\n• Screen data, requested screenshots and input go only to your Muse on Meta servers for the task. Muse keeps the latest screenshot at gadget-data/android-screen.jpg until replaced. Android saves system screenshots to Photos.\n\n• Up to 60 chat messages are encrypted locally for 24 hours. Clear them on Home. Audio is not saved.\n\n• Tap Stop during a task, pause in Details or the notification, or disable MuseHand in Settings › Accessibility.</string>
     <string name="step_a11y_title">Turn on MuseHand in Accessibility</string>
-    <string name="step_a11y_body">Open Accessibility, then look under “Installed apps” or “Downloaded apps”. Tap MuseHand, turn on “Use MuseHand” and review the Android prompt. Return here to check the switch.</string>
+    <string name="step_a11y_body">Open Accessibility, then look under “Installed apps” or “Downloaded apps”. Tap MuseHand, turn on “Use MuseHand” and review the Android prompt. Return here to check the switch. Leave the accessibility shortcut off.</string>
     <string name="step_a11y_restricted">If you installed outside Google Play, open App info and tap ⋮ → Allow restricted settings. Only do this if you trust the installer. Return to Accessibility and try the switch again.</string>
     <string name="step_mic_title">Microphone</string>
     <string name="step_mic_body">Tap Allow and choose “While using the app”. MuseHand starts listening only when you press Talk.</string>
@@ -72,7 +89,11 @@
     <string name="step_pair_title">Pair with Muse</string>
     <string name="step_pair_body">Choose Mac or Windows to scan a Muse Pair QR code. USB, Bluetooth and file import are also available.</string>
     <string name="step_button_title">Your Muse avatar</string>
-    <string name="step_button_body">Tap Muse to talk. Hold to hide. Drag to either edge to tuck Muse away, then tap the face to bring it back. Use the MUSE Quick Settings tile to show or hide the avatar.</string>
+    <string name="step_button_body">Tap to take over during a task. Afterward, tap the small avatar to talk or hold to open MuseHand or hide it.</string>
+    <string name="task_stop_hint">Tap the chat avatar to stop this task or the floating avatar to pause control.</string>
+    <string name="app_search">Search apps or packages</string>
+    <string name="no_matching_apps">No matching apps</string>
+    <string name="activity_privacy">Activity and privacy</string>
     <string name="add_tile">Add Quick Settings tile</string>
     <string name="assistant_body">Optional: choose MuseHand as the digital assistant app to start talking by holding the power or Home button. Not every phone lists it.</string>
     <string name="assistant_settings">Open default apps</string>

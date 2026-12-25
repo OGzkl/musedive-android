@@ -127,14 +127,19 @@ class GestureDriver(
         if (!cont.isActive) return@suspendCancellableCoroutine
         val callback = object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
+                service.expectedGestureStarts = 0
                 if (cont.isActive) cont.resume(true)
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
+                service.expectedGestureStarts = 0
                 if (cont.isActive) cont.resume(false)
             }
         }
-        if (service.dispatchGesture(gesture, callback, null)) accepted() else if (cont.isActive) cont.resume(false)
+        if (service.dispatchGesture(gesture, callback, null)) {
+            service.expectGesture(gesture.strokeCount)
+            accepted()
+        } else if (cont.isActive) cont.resume(false)
     }
 
     private companion object {

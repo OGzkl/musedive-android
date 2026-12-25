@@ -37,7 +37,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
+import gg.neighbor.musedive.ui.theme.Space
 import gg.neighbor.musedive.R
 import gg.neighbor.musedive.core.pairing.PairingFile
 import gg.neighbor.musedive.core.pairing.PairingStart
@@ -73,11 +73,11 @@ internal fun ManualPairing(onBack: () -> Unit) {
         if (BluetoothPairing()) return@PageColumn
         SectionHeading("02", stringResource(R.string.pair_file_title))
         Text(stringResource(R.string.pair_file_body))
-        Text(stringResource(R.string.pair_file_warning), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 12.dp))
+        Text(stringResource(R.string.pair_file_warning), color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = Space.m))
         Key(fill = Signal.hero, onClick = { picker.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) }) {
             Text(stringResource(R.string.pair_import))
         }
-        message?.let { Text(it, Modifier.padding(top = 12.dp)) }
+        message?.let { Text(it, Modifier.padding(top = Space.m)) }
         imported?.let { uri ->
             Text(stringResource(R.string.pair_delete_prompt))
             Key(onClick = {
@@ -201,7 +201,7 @@ private fun BluetoothPairing(): Boolean {
             visualTransformation = PasswordVisualTransformation(),
             modifier = Modifier.fillMaxWidth(),
         )
-        Key(fill = Signal.hero, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), onClick = {
+        Key(fill = Signal.hero, modifier = Modifier.fillMaxWidth().padding(top = Space.s), onClick = {
             if (token.isBlank()) {
                 // Read plain text only on explicit request. Never resolve clipboard URIs or retain unrelated text.
                 val pasted = try {
@@ -249,7 +249,7 @@ private fun BluetoothPairing(): Boolean {
             Text(stringResource(if (token.isBlank()) R.string.pair_ble_paste else if (useMac) R.string.mac_start else R.string.pair_ble_start))
         }
     } else if (state !is BlePairingPeripheral.State.Paired) {
-        Key(modifier = Modifier.padding(top = 8.dp), onClick = { current.stop() }) { Text(stringResource(R.string.pair_ble_stop)) }
+        Key(modifier = Modifier.padding(top = Space.s), onClick = { current.stop() }) { Text(stringResource(R.string.pair_ble_stop)) }
     }
     val line = when (state) {
         BlePairingPeripheral.State.Advertising -> stringResource(R.string.pair_ble_waiting)
@@ -258,6 +258,6 @@ private fun BluetoothPairing(): Boolean {
         is BlePairingPeripheral.State.Failed -> if (problem == null) stringResource(R.string.pair_ble_failed, state.reason) else null
         else -> null
     }
-    line?.let { Text(it, Modifier.padding(top = 8.dp)) }
+    line?.let { Text(it, Modifier.padding(top = Space.s)) }
     return state is BlePairingPeripheral.State.Advertising || state is BlePairingPeripheral.State.Connected
 }

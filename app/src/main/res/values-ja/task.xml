@@ -1,0 +1,18 @@
+<resources>
+    <string name="muse_welcome">こんにちは、%1$s です。\n何をお手伝いしましょうか？</string>
+    <string name="dock_open">MuseHand を開く</string>
+    <string name="dock_hide">アバターを非表示</string>
+    <string name="dock_hint">タップで会話、長押しでメニュー</string>
+    <string name="end_done">操作が終了しました。エラーの報告はありません。</string>
+    <string name="end_failed">一部の操作に失敗しました。画面をご確認ください。</string>
+    <string name="end_stop">操作を停止しました。</string>
+    <string name="end_pause">一時停止しました。手動で操作できます。</string>
+    <string name="end_lost">接続が切れました。最後の操作をご確認ください。</string>
+    <string name="end_exit">サービスが終了し、操作を停止しました。</string>
+    <string name="end_interrupted">前回の操作が中断されました。最後の操作をご確認ください。</string>
+    <string name="end_payment">決済画面を検出しました。手動で続けてください。</string>
+    <string name="end_access">ユーザー補助が切断され、操作を停止しました。</string>
+    <string name="end_timeout">タイムアウトしました。最後の操作をご確認ください。</string>
+    <string name="end_blocked">アプリへのアクセスが禁止されています。操作を終了しました。</string>
+    <string name="end_handoff">手動の確認が必要です。操作を一時停止しました。</string>
+</resources>

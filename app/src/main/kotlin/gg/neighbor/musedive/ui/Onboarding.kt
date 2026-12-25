@@ -39,6 +39,7 @@ import gg.neighbor.musedive.ui.theme.Lamp
 import gg.neighbor.musedive.ui.theme.LocalPalette
 import gg.neighbor.musedive.ui.theme.Module
 import gg.neighbor.musedive.ui.theme.MuseType
+import gg.neighbor.musedive.ui.theme.ActionGroup
 import gg.neighbor.musedive.ui.theme.PageColumn
 import gg.neighbor.musedive.ui.theme.PageTop
 import gg.neighbor.musedive.ui.theme.Signal
@@ -177,9 +178,9 @@ internal fun SetupPage(requested: Step, state: SetupState, act: (SetupAction) ->
             Spacer(Modifier.height(Space.xl))
             when (step) {
                 Step.DISCLOSURE -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-                        Key(stringResource(R.string.not_now), { act(SetupAction.DECLINE) }, Modifier.weight(1f))
-                        Key(stringResource(R.string.agree), { act(SetupAction.AGREE) }, Modifier.weight(1f), fill = Signal.hero)
+                    ActionGroup(2) { item ->
+                        Key(stringResource(R.string.not_now), { act(SetupAction.DECLINE) }, item)
+                        Key(stringResource(R.string.agree), { act(SetupAction.AGREE) }, item, fill = Signal.hero)
                     }
                 }
                 Step.START -> if (incomplete) SetupKey(R.string.setup_home, SetupAction.HOME, act)

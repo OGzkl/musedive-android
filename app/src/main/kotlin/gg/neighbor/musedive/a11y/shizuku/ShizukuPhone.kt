@@ -98,12 +98,14 @@ class ShizukuPhone(
         }
         if (!allowed) return null
         val injected = withContext(Dispatchers.Default) {
+            service?.expectGesture()
             when (kind) {
                 TapKind.Single -> runCatching { remote.injectTap(xPx, yPx, HOT_TAP_MS.toInt()) }.getOrDefault(false)
                 TapKind.Double -> runCatching {
                     if (!remote.injectTap(xPx, yPx, HOT_TAP_MS.toInt())) return@runCatching false
                     delay(DOUBLE_GAP_MS)
                     if (app.prefs.policy.value.paused || epoch != app.actionGate.generation) return@runCatching false
+                    service?.expectGesture()
                     remote.injectTap(xPx, yPx, HOT_TAP_MS.toInt())
                 }.getOrDefault(false)
                 is TapKind.Long -> runCatching { remote.injectTap(xPx, yPx, kind.ms) }.getOrDefault(false)
@@ -133,6 +135,7 @@ class ShizukuPhone(
         }
         if (!allowed) return false
         val injected = withContext(Dispatchers.Default) {
+            service?.expectGesture()
             runCatching { remote.injectSwipe(x, y, endX, endY, durationMs.toInt(), dwell.toInt()) }.getOrDefault(false)
         }
         return injected
