@@ -3,6 +3,7 @@
 
 package gg.neighbor.musedive.core.plan
 
+import gg.neighbor.musedive.core.command.SystemPage
 import gg.neighbor.musedive.core.plan.PilotPlan.Step
 import gg.neighbor.musedive.core.plan.PlanChars.isAsciiDigit
 import gg.neighbor.musedive.core.plan.PlanChars.isAsciiLetter
@@ -40,7 +41,7 @@ object PlanText {
     private val LINE_BREAKS = setOf('\n', '\r', ';')
     private val STEP_NUMBER_MARKS = setOf('.', ')', ':')
 
-    private enum class Verb { HOME, OPEN, TAP, SEE, ENSURE, BACK, SCROLL, WAIT, TYPE, ENTER }
+    private enum class Verb { HOME, OPEN, OPEN_PAGE, TAP, SEE, ENSURE, BACK, SCROLL, WAIT, TYPE, FILL, ENTER }
 
     private class Line(val number: Int, text: String) {
         val word: String
@@ -108,6 +109,7 @@ object PlanText {
             Verb.BACK -> withoutArgument(Step.Back, line)
             Verb.ENTER -> withoutArgument(Step.Enter, line)
             Verb.OPEN -> Step.Open(alternatives(line))
+            Verb.OPEN_PAGE -> Step.OpenPage(systemPage(line))
             Verb.TAP -> Step.Tap(alternatives(line))
             Verb.SEE -> Step.See(alternatives(line))
             Verb.ENSURE -> {
@@ -119,6 +121,7 @@ object PlanText {
             Verb.SCROLL -> Step.Scroll(direction(line))
             Verb.WAIT -> Step.Wait(seconds(line))
             Verb.TYPE -> Step.Type(typedText(line))
+            Verb.FILL -> fillStep(line)
         }
     }
 
@@ -161,6 +164,29 @@ object PlanText {
         return parts.size <= 2 && parts.all { p -> p.isNotEmpty() && p.all(::isAsciiDigit) }
     }
 
+    private fun systemPage(line: Line): SystemPage {
+        if (line.argument.isEmpty()) throw line.error(Reason.MISSING_ARGUMENT)
+        return SystemPage.parse(unquoted(line.argument)) ?: throw line.error(Reason.UNEXPECTED_ARGUMENT)
+    }
+
+    private fun fillStep(line: Line): Step.Fill {
+        if (line.argument.isEmpty()) throw line.error(Reason.MISSING_ARGUMENT)
+        val sep = line.argument.indexOf("->")
+        if (sep < 0) throw line.error(Reason.UNEXPECTED_ARGUMENT)
+        val rawLabels = trimmed(line.argument.substring(0, sep))
+        val rawText = trimmed(line.argument.substring(sep + 2))
+        if (rawLabels.isEmpty() || rawText.isEmpty()) throw line.error(Reason.MISSING_ARGUMENT)
+        val labels = rawLabels.split(ALTERNATIVE_BAR).map { unquoted(trimmed(it)) }
+        if (labels.size > MAX_ALTERNATIVES) throw line.error(Reason.TOO_MANY_ALTERNATIVES)
+        if (!labels.all { PlanChars.length(it) in 1..MAX_LABEL_LENGTH }) throw line.error(Reason.LABEL_LENGTH)
+        var text = rawText
+        if (text.length >= 2 && text.first() == '"' && text.last() == '"') text = text.substring(1, text.length - 1)
+        if (text.isEmpty() || PlanChars.length(text) > MAX_TYPED_LENGTH || text.any { it.code < 0x20 || it.code == 0x7F }) {
+            throw line.error(Reason.NOT_TYPEABLE)
+        }
+        return Step.Fill(labels, text)
+    }
+
     private fun typedText(line: Line): String {
         if (line.argument.isEmpty()) throw line.error(Reason.MISSING_ARGUMENT)
         var text = line.argument
@@ -177,6 +203,7 @@ object PlanText {
     private fun canonicalLine(step: Step): String = when (step) {
         Step.Home -> written(Verb.HOME)
         is Step.Open -> written(Verb.OPEN, listed(step.names))
+        is Step.OpenPage -> written(Verb.OPEN_PAGE, step.page.wire)
         is Step.Tap -> written(Verb.TAP, listed(step.labels))
         is Step.See -> written(Verb.SEE, listed(step.labels))
         is Step.Ensure -> written(Verb.ENSURE, "${step.control} -> ${step.goal}")
@@ -185,6 +212,7 @@ object PlanText {
         is Step.Wait -> written(Verb.WAIT, decimal(step.seconds))
         // Always quoted: outer spaces, or a text that itself starts and ends with a quote, would not survive parse otherwise.
         is Step.Type -> written(Verb.TYPE, "\"${step.text}\"")
+        is Step.Fill -> written(Verb.FILL, "${listed(step.labels)} -> \"${step.text}\"")
         Step.Enter -> written(Verb.ENTER)
     }
 

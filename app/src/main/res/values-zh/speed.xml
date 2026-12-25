@@ -8,4 +8,16 @@
     <string name="speed_fast_hint">缩短等待，仅在明确请求时截图。页面加载慢或漏点时请切回均衡。</string>
     <string name="speed_trace">耗时包含本机排队。间隔包含网络、云端处理及空闲时间。</string>
     <string name="speed_gap">与上一条指令间隔 %1$d 毫秒</string>
+    <string name="shizuku_title">Shizuku 极速引擎（可选）</string>
+    <string name="shizuku_status_ready">Shizuku 服务已运行并授权，已启用热读树与免限流截屏加速。</string>
+    <string name="shizuku_status_permission">检测到 Shizuku 服务运行中，开启开关后将请求授权。</string>
+    <string name="shizuku_status_stopped">未检测到运行中的 Shizuku 服务，请先启动 Shizuku 后再开启。</string>
+    <string name="shizuku_status_not_installed">未安装 Shizuku，当前使用标准无障碍模式。</string>
+    <string name="shizuku_fallback_note">Shizuku 服务当前未运行，已自动回退至标准无障碍模式。</string>
+    <string name="shizuku_need_service">无法开启：未检测到运行中的 Shizuku 服务，请先启动 Shizuku 后重试。</string>
+    <string name="shizuku_need_install">无法开启：当前设备未安装 Shizuku。</string>
+    <string name="shizuku_pending_permission">正在等待 Shizuku 授权确认…</string>
+    <string name="shizuku_denied">Shizuku 授权被拒绝，开关保持关闭。</string>
+    <string name="task_no_animation">任务期间关闭系统动画</string>
+    <string name="task_no_keyboard">任务期间隐藏软键盘</string>
 </resources>

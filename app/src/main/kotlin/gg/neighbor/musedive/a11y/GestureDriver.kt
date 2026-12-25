@@ -6,6 +6,7 @@ package gg.neighbor.musedive.a11y
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
+import android.os.Build
 import android.graphics.Rect
 import android.view.accessibility.AccessibilityNodeInfo
 import gg.neighbor.musedive.core.command.TapKind
@@ -57,14 +58,34 @@ class GestureDriver(
         return if (guarded(x, y, x, y, gesture.build(), ::indicate)) "gesture" else null
     }
 
-    suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long): Boolean {
+    suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long, fling: Boolean = false): Boolean {
         val x = display.toPx(fromX)
         val y = display.toPx(fromY)
         val endX = display.toPx(toX)
         val endY = display.toPx(toY)
-        val stroke = stroke(x, y, endX, endY, 0, durationMs)
+        val moveMs = durationMs.coerceAtLeast(1)
+        if (!fling && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && (x != endX || y != endY)) {
+            val movePath = Path().apply {
+                moveTo(x, y)
+                lineTo(endX, endY)
+            }
+            val moveStroke = GestureDescription.StrokeDescription(movePath, 0, moveMs, true)
+            val movedOk = guarded(x, y, endX, endY, GestureDescription.Builder().addStroke(moveStroke).build()) {
+                cursor?.swipe(x, y, endX, endY, moveMs + SWIPE_DWELL_MS)
+            }
+            if (!movedOk) return false
+            val holdPath = Path().apply {
+                moveTo(endX, endY)
+                lineTo(endX, endY)
+            }
+            val holdStroke = moveStroke.continueStroke(holdPath, 0, SWIPE_DWELL_MS, false)
+            return withContext(Dispatchers.Main.immediate) {
+                dispatch(GestureDescription.Builder().addStroke(holdStroke).build()) {}
+            }
+        }
+        val stroke = stroke(x, y, endX, endY, 0, moveMs)
         return guarded(x, y, endX, endY, GestureDescription.Builder().addStroke(stroke).build()) {
-            cursor?.swipe(x, y, endX, endY, durationMs)
+            cursor?.swipe(x, y, endX, endY, moveMs)
         }
     }
 
@@ -120,6 +141,8 @@ class GestureDriver(
         /** A short press reads as a tap everywhere; under ~30 ms some views miss it. */
         const val TAP_MS = 50L
         const val DOUBLE_GAP_MS = 100L
+        /** Stationary hold (> AOSP VelocityTracker 40 ms cutoff) before lift to prevent OverScroller fling coast. */
+        const val SWIPE_DWELL_MS = 45L
         const val MAX_DEPTH = 12
     }
 }

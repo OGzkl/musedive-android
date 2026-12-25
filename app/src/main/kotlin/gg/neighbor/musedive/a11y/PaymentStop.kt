@@ -11,10 +11,17 @@ import gg.neighbor.musedive.ui.SettingsLinks
 
 internal object PaymentStop {
     const val ID = 4
-    private val packages = setOf("jp.ne.paypay.android.app")
+    private val packages = setOf(
+        "jp.ne.paypay.android.app", "com.eg.android.AlipayGphone", "com.unionpay",
+        "com.icbc", "com.chinamworld.main", "com.bankcomm.Bankcomm", "cmb.pb",
+    )
 
-    fun matches(type: Int, name: CharSequence?) =
-        type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && name != null && name.toString() in packages
+    fun matches(type: Int, name: CharSequence?, activity: CharSequence? = null) =
+        type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && name != null && (
+            name.toString() in packages || (name.toString() == "com.tencent.mm" &&
+                activity?.toString()?.let { it.contains(".wallet.") || it.contains(".wallet_core.") ||
+                    it.contains(".wxpay.") || it.endsWith(".WalletPayUI") } == true)
+            )
 
     fun remind(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)

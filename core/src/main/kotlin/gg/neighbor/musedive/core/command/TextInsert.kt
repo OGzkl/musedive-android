@@ -18,7 +18,7 @@ enum class TypeMethod(val wire: String) {
          * method). Null for an unknown name.
          */
         fun chain(requested: String?, imeAccess: Boolean): List<TypeMethod>? {
-            val auto = if (imeAccess) listOf(SET_TEXT, PASTE, IME) else listOf(SET_TEXT, PASTE)
+            val auto = if (imeAccess) listOf(SET_TEXT, IME, PASTE) else listOf(SET_TEXT, PASTE)
             return when (requested?.trim()?.lowercase(Locale.ROOT)?.ifEmpty { null } ?: "auto") {
                 "auto" -> auto
                 "set_text", "keyboard_ext" -> listOf(SET_TEXT)

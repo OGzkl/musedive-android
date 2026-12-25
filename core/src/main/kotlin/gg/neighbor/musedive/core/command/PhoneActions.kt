@@ -15,6 +15,7 @@ data class Readiness(
     val sdkInt: Int,
     val screenshotSupported: Boolean,
     val imeAccess: Boolean,
+    val shizukuActive: Boolean = false,
 )
 
 enum class GlobalAction { BACK, HOME, RECENTS, NOTIFICATIONS, QUICK_SETTINGS, POWER_DIALOG, LOCK_SCREEN, TAKE_SCREENSHOT }
@@ -44,11 +45,13 @@ data class TextField(
     val selectionEnd: Int,
     val password: Boolean = false,
     val ref: Any? = null,
+    val className: String? = null,
 )
 
 /**
- * The Android side of every command, in dp. Implemented by the app over its accessibility service, and by fakes
- * in tests. Every call returns false or null instead of throwing when the phone cannot do it.
+ * The Android side of every command, in dp. Implemented by the app over its accessibility service (optionally
+ * accelerated via Shizuku), and by fakes in tests. Every call returns false or null instead of throwing when the
+ * phone cannot do it.
  */
 interface PhoneActions {
     /** Visual feedback only. Call after input guards, never for queueing or observation. */
@@ -75,18 +78,22 @@ interface PhoneActions {
     /** Returns how the tap went out (`click_action` or `gesture`), or null when it could not be delivered. */
     suspend fun tap(x: Double, y: Double, kind: TapKind, target: ScreenItem?): String?
 
-    suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long): Boolean
+    suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long, fling: Boolean = false): Boolean
 
     suspend fun global(action: GlobalAction): Boolean
 
     /** Scrolls the largest scrollable view; false when there is none or it would not move. */
     suspend fun scroll(forward: Boolean): Boolean
     fun touchEpoch(): Long = 0
+    fun inputEpoch(): Long = 0
     suspend fun scrollList(window: Int, path: String, touch: Long): Boolean = false
 
     suspend fun launcherApps(): List<LauncherApp>
 
     suspend fun launch(app: LauncherApp): Boolean
+
+    /** Tier-0 zero-read bypass: opens an allow-listed Android Settings page directly via system Intent. */
+    suspend fun openPage(page: SystemPage): Boolean = false
 
     /** Packages of the default launcher (Home). */
     fun homePackages(): Set<String>

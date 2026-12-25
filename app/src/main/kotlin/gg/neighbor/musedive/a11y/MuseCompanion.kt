@@ -139,6 +139,14 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
         } catch (_: WindowManager.BadTokenException) { /* Service unbound. */ }
     }
 
+    internal fun update(enabled: Boolean, resident: Boolean, phase: TalkPhase, working: Boolean) {
+        screen.value = enabled
+        app.prefs.setAvatar(resident)
+        app.status.talk.value = phase
+        app.status.working.value = working
+        refresh()
+    }
+
     private fun refresh() {
         paused = app.prefs.policy.value.paused
         if (!paused) {

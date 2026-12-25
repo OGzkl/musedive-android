@@ -8,4 +8,16 @@
     <string name="speed_fast_hint">Shorter waits. Images only on request. Switch to Auto for slow pages.</string>
     <string name="speed_trace">Duration includes local queueing. Gaps include network, processing and idle time.</string>
     <string name="speed_gap">Gap before command: %1$d ms</string>
+    <string name="shizuku_title">Shizuku acceleration (optional)</string>
+    <string name="shizuku_status_ready">Shizuku service is running and authorized. Faster tree reads and rate-limit-free capture active.</string>
+    <string name="shizuku_status_permission">Shizuku service detected. Turn on to request permission.</string>
+    <string name="shizuku_status_stopped">Shizuku service is not running. Start Shizuku first to enable this option.</string>
+    <string name="shizuku_status_not_installed">Shizuku is not installed. Standard accessibility mode is used.</string>
+    <string name="shizuku_fallback_note">Shizuku service is unavailable; automatically using standard accessibility mode.</string>
+    <string name="shizuku_need_service">Cannot enable: Shizuku service is not running. Start Shizuku and try again.</string>
+    <string name="shizuku_need_install">Cannot enable: Shizuku app is not installed on this device.</string>
+    <string name="shizuku_pending_permission">Waiting for Shizuku authorization…</string>
+    <string name="shizuku_denied">Shizuku permission was denied. Option remains off.</string>
+    <string name="task_no_animation">Disable system animations during tasks</string>
+    <string name="task_no_keyboard">Hide the keyboard during tasks</string>
 </resources>

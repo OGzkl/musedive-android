@@ -22,12 +22,14 @@ data class OwnerPolicy(val paused: Boolean = false, val blockedPackages: Set<Str
 
 /**
  * The end of every action, as the iPhone's `actionResult`: wait for the screen to settle, then return its texts,
- * `settled` and, when known, `screen_changed`. A screen of a blocked app is never read.
+ * `settled`, a reusable `observation_id` and, when known, `screen_changed`. A screen of a blocked app is never read.
  */
 internal class ActionResults(
     private val phone: PhoneActions,
     private val clock: Clock,
     private val owner: () -> OwnerPolicy,
+    private val frames: VisualFrame? = null,
+    private val history: DeltaHistory? = null,
 ) {
     /** The screen as Muse may see it: nothing of an app the owner blocked. */
     suspend fun readable(): ScreenSnapshot? = phone.snapshot()?.let(owner()::readable)?.let { snap ->
@@ -38,7 +40,7 @@ internal class ActionResults(
         else snap
     }
 
-    suspend fun signature(): Int? = readable()?.let(TreeSignature::of)
+    suspend fun signature(): Int? = frames?.cachedSignature() ?: readable()?.let(TreeSignature::of)
 
     suspend fun finish(
         startMs: Long,
@@ -62,6 +64,16 @@ internal class ActionResults(
         payload["settled"] = JsonPrimitive(settled)
         if (before != null && snap != null) payload["screen_changed"] = JsonPrimitive(TreeSignature.of(snap) != before)
         if (snap?.keyboardVisible == true) payload["keyboard_visible"] = JsonPrimitive(true)
+        if (snap != null && frames != null) {
+            val state = frames.state(snap)
+            val obsId = if (state != null) frames.observe(snap) else null
+            if (obsId != null) {
+                payload["observation_id"] = JsonPrimitive(obsId)
+                history?.record(frames.key(state), obsId, texts)
+            } else {
+                history?.clear()
+            }
+        }
         val body = JsonObject(payload)
         return if (error == null) LinkResult.ok(body) else LinkResult.error(error, body)
     }

@@ -36,6 +36,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
+import gg.neighbor.musedive.a11y.shizuku.ShizukuBridge
+import gg.neighbor.musedive.a11y.shizuku.ShizukuState
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -73,7 +75,7 @@ class MuseLinkService : Service() {
         super.onCreate()
         work = WorkNotifier(this)
         dispatcher = PhoneDispatcher(
-            phone = AccessibilityPhone(this),
+            phone = gg.neighbor.musedive.a11y.shizuku.ShizukuPhone(this, AccessibilityPhone(this)),
             clock = AndroidClock,
             owner = ::ownerPolicy,
             museConnected = { connection?.session?.isRegistered == true },
@@ -81,6 +83,7 @@ class MuseLinkService : Service() {
             listener = work,
             trace = app.status.trace,
             gate = app.actionGate,
+            onHandoff = { app.prefs.setPaused(true) },
         )
         talk = TalkController(this, scope, { connection?.session }, { connection?.record?.nodeId }, work::replied)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
@@ -94,6 +97,20 @@ class MuseLinkService : Service() {
                         work.stopped()
                     }
                 }
+        }
+        scope.launch {
+            val active = combine(app.status.working, app.prefs.shizukuEnabled, ShizukuBridge.state, ShizukuBridge.taskConnection) { working, enabled, state, backend ->
+                working && enabled && state == ShizukuState.READY && backend != null
+            }
+            combine(active, app.prefs.taskNoAnimation, app.prefs.taskNoKeyboard,
+                gg.neighbor.musedive.a11y.PilotAccessibilityService.connected) { running, animations, keyboard, connected ->
+                (running && animations) to (running && keyboard && connected)
+            }.distinctUntilChanged().collect { (animations, keyboard) ->
+                kotlinx.coroutines.withContext(Dispatchers.Main.immediate) {
+                    runCatching { gg.neighbor.musedive.a11y.PilotAccessibilityService.current?.suppressKeyboard(keyboard) }
+                }
+                ShizukuBridge.setTaskBoost(this@MuseLinkService, app.prefs, animations)
+            }
         }
         scope.launch {
             while (isActive) {
@@ -139,6 +156,8 @@ class MuseLinkService : Service() {
         talk.shutdown()
         dispatcher.stopAll()
         scope.cancel()
+        runCatching { gg.neighbor.musedive.a11y.PilotAccessibilityService.current?.suppressKeyboard(false) }
+        ShizukuBridge.setTaskBoost(this, app.prefs, false)
         app.status.link.value = AppStatus.Link.Off
         getSystemService(NotificationManager::class.java).cancel(Notifications.ID_WORK)
         super.onDestroy()

@@ -7,14 +7,17 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams as Params
 import gg.neighbor.musedive.museDive
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 import kotlin.math.sin
 
 /** One main-thread window shared by local navigation and link actions. */
@@ -56,13 +59,28 @@ internal class EdgeLight(private val service: PilotAccessibilityService) {
     suspend fun <T> withoutGlow(block: suspend () -> T): T = withContext(Dispatchers.Main.immediate) {
         suppressed++
         try {
-            view?.let {
-                it.alpha = 0f
-                delay(50)
+            view?.let { band ->
+                val visible = band.alpha > 0f && !band.isVisuallyGone()
+                band.alpha = 0f
+                if (visible) awaitFrames(2)
             }
             block()
         } finally {
             if (--suppressed == 0) view?.alpha = 1f
+        }
+    }
+
+    /** Wait up to [frames] VSync commits so SurfaceFlinger latches the transparent overlay (16-33 ms vs fixed 50 ms). */
+    private suspend fun awaitFrames(frames: Int) {
+        withTimeoutOrNull(45L) {
+            repeat(frames) {
+                suspendCancellableCoroutine<Unit> { cont ->
+                    val choreographer = Choreographer.getInstance()
+                    val callback = Choreographer.FrameCallback { if (cont.isActive) cont.resume(Unit) }
+                    choreographer.postFrameCallback(callback)
+                    cont.invokeOnCancellation { choreographer.removeFrameCallback(callback) }
+                }
+            }
         }
     }
 
@@ -117,6 +135,9 @@ internal class EdgeBand(context: Context) : View(context) {
         isFocusable = false
         isClickable = false
     }
+
+    fun isVisuallyGone(): Boolean =
+        animate && end != 0L && SystemClock.uptimeMillis() >= end + 320L
 
     fun pulse() {
         beat = SystemClock.uptimeMillis()

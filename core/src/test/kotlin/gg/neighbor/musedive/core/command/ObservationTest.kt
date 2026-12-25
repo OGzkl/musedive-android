@@ -67,6 +67,7 @@ class ObservationTest {
     }
 
     @Test fun transformedRollbackCannotFallThroughToPaste() = runTest {
+        phone.imeAccess = false
         phone.field = TextField("ab", 2, 2)
         phone.transform = { it.uppercase() }
         val r = dispatcher.handle("phone.type", params("text" to "c"))

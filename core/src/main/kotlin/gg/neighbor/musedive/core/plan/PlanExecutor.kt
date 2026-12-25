@@ -44,7 +44,7 @@ class PlanExecutor(
         val pollMs: Long = 150,
     )
 
-    private class Stop(val reason: Reason) : Exception(reason.wire)
+    internal class Stop(val reason: Reason) : Exception(reason.wire)
 
     @Volatile private var cancelled = false
     private var deadlineMs = Long.MAX_VALUE
@@ -85,6 +85,7 @@ class PlanExecutor(
         when (step) {
             Step.Home -> home()
             is Step.Open -> open(step.names)
+            is Step.OpenPage -> openPage(step.page)
             is Step.Tap -> tap(step.labels, next as? Step.See)
             is Step.See -> see(step.labels)
             is Step.Ensure -> ensurePage(step)
@@ -95,6 +96,7 @@ class PlanExecutor(
                 val field = typer.focused() ?: throw Stop(Reason.INPUT_FAILED)
                 typer.type(field, step.text, TypeMethod.chain(null, phone.readiness().imeAccess)!!, clear = false).committed
             }
+            is Step.Fill -> fill(step.labels, step.text)
             Step.Enter -> act {
                 val field = typer.focused() ?: throw Stop(Reason.INPUT_FAILED)
                 phone.enter(field) != null
@@ -118,6 +120,23 @@ class PlanExecutor(
         if (!phone.launch(app)) throw Stop(Reason.APP_NOT_OPENED)
         verifyWindow(start, tuning.openMs, Reason.APP_NOT_OPENED) { it == app.packageName }
         confirmed()
+    }
+
+    private suspend fun openPage(page: gg.neighbor.musedive.core.command.SystemPage) {
+        if (page.pkg in owner().blockedPackages) throw Stop(Reason.POLICY)
+        val start = clock.nowMs()
+        if (!phone.openPage(page)) throw Stop(Reason.APP_NOT_OPENED)
+        verifyWindow(start, tuning.openMs, Reason.APP_NOT_OPENED) { it == page.pkg }
+        confirmed()
+    }
+
+    private suspend fun fill(labels: List<String>, text: String) {
+        var found = emptyList<gg.neighbor.musedive.core.command.ScreenItem>()
+        val shown = waitFor(tuning.loadMs) { snap -> ScreenText.exactMatches(snap.items, labels).also { found = it }.isNotEmpty() }
+            ?: throw Stop(Reason.LABEL_NOT_FOUND)
+        baseline = TreeSignature.of(shown)
+        fillTarget(phone, clock, typer, text, shown, found, phone.windowId(), tuning.pollMs, ::remaining, ::check)
+        unchecked = true
     }
 
     /** Navigation only. A goal that was already present never triggers another tap. */
@@ -167,13 +186,20 @@ class PlanExecutor(
         val shown = waitFor(tuning.loadMs) { snap -> ScreenText.exactMatches(snap.items, labels).also { found = it }.isNotEmpty() }
             ?: throw Stop(Reason.LABEL_NOT_FOUND)
         val window = phone.windowId()
+        val shownEvent = matchedEvent
         val spots = found.map { it.centerX.toInt() to it.centerY.toInt() }.distinct()
         if (spots.size > 1) throw Stop(Reason.LABEL_AMBIGUOUS)
-        // A transient empty tree during a redraw is safe to read again. Never replay input.
-        val fresh = waitFor(minOf(600L, tuning.loadMs)) {
-            if (it.packageName != shown.packageName) throw Stop(Reason.POLICY)
-            ScreenText.exactMatches(it.items, labels).isNotEmpty()
-        } ?: throw Stop(Reason.LABEL_NOT_FOUND)
+        // Skip a redundant second full-tree read when no event, window, or package change occurred since shown.
+        val fresh = if (phone.lastEventMs() == shownEvent && phone.windowId() == window &&
+            phone.activePackage() == shown.packageName) {
+            shown
+        } else {
+            // A transient empty tree during a redraw is safe to read again. Never replay input.
+            waitFor(minOf(600L, tuning.loadMs)) {
+                if (it.packageName != shown.packageName) throw Stop(Reason.POLICY)
+                ScreenText.exactMatches(it.items, labels).isNotEmpty()
+            } ?: throw Stop(Reason.LABEL_NOT_FOUND)
+        }
         if (fresh.packageName != shown.packageName) throw Stop(Reason.POLICY)
         val candidates = ScreenText.exactMatches(fresh.items, labels).distinctBy { it.centerX to it.centerY }
         if (candidates.size > 1) throw Stop(Reason.LABEL_AMBIGUOUS)
@@ -243,14 +269,26 @@ class PlanExecutor(
 
     private suspend fun verifyWindow(start: Long, timeout: Long, failure: Reason, matches: (String) -> Boolean) {
         // A splash or chooser can replace the first matching window during the transition.
+        // Poll lightweight activePackage() + awaitChange instead of dumping full accessibility trees on every tick.
         val until = clock.nowMs() + timeout
         while (true) {
-            waitFor((until - clock.nowMs()).coerceAtLeast(0)) { it.packageName?.let(matches) == true }
-                ?: throw Stop(failure)
+            if (!waitForPackage((until - clock.nowMs()).coerceAtLeast(0), matches)) throw Stop(failure)
             Settle.waitForQuiet(phone, clock, start, verified = true)
             check()
-            if (snapshot()?.packageName?.let(matches) == true) return
+            if (phone.activePackage()?.let(matches) == true) return
             if (clock.nowMs() >= until) throw Stop(failure)
+        }
+    }
+
+    private suspend fun waitForPackage(timeout: Long, matches: (String) -> Boolean): Boolean {
+        val until = clock.nowMs() + minOf(timeout, remaining())
+        while (true) {
+            check()
+            if (phone.activePackage()?.let(matches) == true) return true
+            val left = until - clock.nowMs()
+            if (left <= 0) return false
+            val seen = phone.lastEventMs()
+            phone.awaitChange(clock, seen, minOf(tuning.pollMs, left))
         }
     }
 
@@ -259,12 +297,14 @@ class PlanExecutor(
         unchecked = false
     }
 
+    private var matchedEvent = 0L
+
     private suspend fun waitFor(ms: Long, test: (ScreenSnapshot) -> Boolean): ScreenSnapshot? {
         val until = clock.nowMs() + minOf(ms, remaining())
         while (true) {
             check()
             val priorEvent = phone.lastEventMs()
-            snapshot()?.takeIf(test)?.let { return it }
+            snapshot()?.takeIf(test)?.let { matchedEvent = priorEvent; return it }
             if (clock.nowMs() >= until) return null
             val interval = when (phone.speed) {
                 ActionSpeed.STABLE -> tuning.pollMs

@@ -3,6 +3,7 @@
 
 package gg.neighbor.musedive.core.plan
 
+import gg.neighbor.musedive.core.command.SystemPage
 import java.text.BreakIterator
 
 /** A short script for the phone: each step is carried out and checked on the screen before the next one starts. */
@@ -13,6 +14,8 @@ data class PilotPlan(val steps: List<Step>) {
         data object Home : Step()
         /** Every name is an acceptable label of the result. */
         data class Open(val names: List<String>) : Step()
+        /** Tier-0 direct Settings sub-page jump (zero intermediate navigation steps). */
+        data class OpenPage(val page: SystemPage) : Step()
         data class Tap(val labels: List<String>) : Step()
         data class Ensure(val control: String, val goal: String) : Step()
         data class See(val labels: List<String>) : Step()
@@ -20,6 +23,8 @@ data class PilotPlan(val steps: List<Step>) {
         data class Scroll(val direction: Direction) : Step()
         data class Wait(val seconds: Double) : Step()
         data class Type(val text: String) : Step()
+        /** Tap [labels] to focus a field and immediately type [text] without an intermediate full settle. */
+        data class Fill(val labels: List<String>, val text: String) : Step()
         data object Enter : Step()
     }
 

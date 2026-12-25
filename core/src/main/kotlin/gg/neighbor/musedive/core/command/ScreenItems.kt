@@ -54,6 +54,8 @@ data class ScreenSnapshot(
     val visiblePackages: Set<String> = setOfNotNull(packageName),
     val protectedContent: Boolean = false,
     val incomplete: Boolean = false,
+    val visualFallbackSuggested: Boolean = false,
+    val visualRegion: String? = null,
 )
 
 /** Turns the reader's raw nodes into the `texts` Muse gets: the iPhone's `{text, x, y, w, h}` shape and order. */
@@ -76,10 +78,95 @@ object ScreenItems {
         return if (full) sorted else sorted.take(MAX_ITEMS)
     }
 
-    fun toJson(items: List<ScreenItem>, detailed: Boolean = false, height: Double = Double.MAX_VALUE,
-        prefer: String? = null): JsonArray {
-        val ranked = items.indices.sortedBy { i ->
-            val item = items[i]
+    /**
+     * Collapses multi-label items belonging to the same list row (non-empty `listKey` + `row`) into a single
+     * compact row item ("Title · Subtitle"), and folds purely decorative display labels strictly inside a
+     * clickable row container. Preserves editable, focused, password, and independent clickable targets.
+     */
+    fun collapseRows(items: List<ScreenItem>): List<ScreenItem> {
+        if (items.size <= 1) return items
+        data class RowGroupKey(val windowId: Int?, val app: String?, val listKey: String, val row: Int, val column: Int?)
+        val groupIndices = linkedMapOf<RowGroupKey, MutableList<Int>>()
+        for (i in items.indices) {
+            val it = items[i]
+            if (!it.password && !it.editable && !it.focused && it.listKey != null && it.row != null) {
+                groupIndices.getOrPut(RowGroupKey(it.windowId, it.app, it.listKey, it.row, it.column)) { mutableListOf() }.add(i)
+            }
+        }
+        val mergedByFirst = hashMapOf<Int, ScreenItem>()
+        val dropped = hashSetOf<Int>()
+        for (indices in groupIndices.values) {
+            if (indices.size <= 1) continue
+            val group = indices.map { items[it] }
+            // Keep separate interactive buttons within the same row untouched; only collapse display-text rows.
+            val clickableTexts = group.count { it.clickable }
+            if (clickableTexts > 1) continue
+            val parts = group.mapNotNull { it.text.trim().takeIf(String::isNotEmpty) }.distinct()
+            if (parts.isEmpty()) continue
+            val primary = group.firstOrNull { it.clickable } ?: group.first()
+            val merged = primary.copy(
+                text = shortened(parts.joinToString(" · ")),
+                left = group.minOf { it.left },
+                top = group.minOf { it.top },
+                right = group.maxOf { it.right },
+                bottom = group.maxOf { it.bottom },
+                clickable = group.any { it.clickable },
+                checked = group.any { it.checked },
+                selected = group.any { it.selected },
+                enabled = group.any { it.enabled },
+            )
+            mergedByFirst[indices.first()] = merged
+            for (k in 1 until indices.size) dropped.add(indices[k])
+        }
+        val afterList = items.indices.mapNotNull { i ->
+            if (i in dropped) null else mergedByFirst[i] ?: items[i]
+        }
+        // Fold non-interactive pure-display labels contained strictly inside a single clickable container.
+        val absorbed = hashSetOf<Int>()
+        val extraLabels = hashMapOf<Int, MutableList<String>>()
+        for (i in afterList.indices) {
+            val child = afterList[i]
+            if (child.password || child.editable || child.focused || child.clickable || child.scrollable || child.text.isBlank()) continue
+            var containerIdx = -1
+            var containerArea = Double.MAX_VALUE
+            for (j in afterList.indices) {
+                if (j == i) continue
+                val parent = afterList[j]
+                if (!parent.clickable || parent.password || parent.editable || parent.windowId != child.windowId || parent.app != child.app) continue
+                if (parent.left <= child.left && parent.top <= child.top && parent.right >= child.right && parent.bottom >= child.bottom) {
+                    val area = parent.width * parent.height
+                    if (area < containerArea) {
+                        containerArea = area
+                        containerIdx = j
+                    }
+                }
+            }
+            if (containerIdx >= 0) {
+                absorbed.add(i)
+                extraLabels.getOrPut(containerIdx) { mutableListOf() }.add(child.text)
+            }
+        }
+        if (absorbed.isEmpty()) return afterList
+        return afterList.indices.mapNotNull { i ->
+            if (i in absorbed) return@mapNotNull null
+            val item = afterList[i]
+            val extras = extraLabels[i] ?: return@mapNotNull item
+            val combined = (listOfNotNull(item.text.takeIf(String::isNotBlank)) + extras).distinct()
+            item.copy(text = shortened(combined.joinToString(" · ")))
+        }
+    }
+
+    fun toJson(
+        items: List<ScreenItem>,
+        detailed: Boolean = false,
+        height: Double = Double.MAX_VALUE,
+        prefer: String? = null,
+        compact: Boolean = false,
+        pkg: String? = null,
+    ): JsonArray {
+        val source = if (compact) collapseRows(items) else items
+        val ranked = source.indices.sortedBy { i ->
+            val item = source[i]
             when {
                 item.focused || item.editable -> 0
                 !prefer.isNullOrBlank() && item.text.contains(prefer, ignoreCase = true) -> 1
@@ -91,8 +178,8 @@ object ScreenItems {
         val output = sortedMapOf<Int, JsonObject>()
         var budget = 160 * 1024
         for (i in ranked.take(MAX_ITEMS)) {
-            val obj = describe(items[i], detailed)
-            val cost = obj.toString().toByteArray().size + 1
+            val obj = describe(source[i], detailed, compact, pkg)
+            val cost = estimateUtf8Bytes(obj) + 1
             if (cost <= budget) {
                 output[i] = obj
                 budget -= cost
@@ -101,21 +188,32 @@ object ScreenItems {
         return JsonArray(output.values.toList())
     }
 
-    private fun describe(item: ScreenItem, detailed: Boolean): JsonObject =
-        if (!detailed || item.password) entry(item) else buildJsonObject {
-            entry(item).forEach { (key, value) -> put(key, value) }
+    private fun estimateUtf8Bytes(obj: JsonObject): Int = obj.toString().toByteArray().size
+
+    // A selector only. VisualFrame.claim also checks the full live snapshot, window, epoch and TTL.
+    fun handle(item: ScreenItem): String {
+        val structure = listOf(item.role, item.app, item.windowId, item.within, item.listKey,
+            item.row, item.column, item.resourceId, item.editable, item.clickable, item.description,
+            item.left.roundToInt(), item.top.roundToInt(), item.right.roundToInt(), item.bottom.roundToInt())
+        return "v1.${item.text.hashCode().toUInt().toString(36)}.${structure.hashCode().toUInt().toString(36)}"
+    }
+
+    private fun describe(item: ScreenItem, detailed: Boolean, compact: Boolean = false, pkg: String? = null): JsonObject =
+        if (!detailed || item.password) entry(item, compact, pkg) else buildJsonObject {
+            entry(item, compact, pkg).forEach { (key, value) -> put(key, value) }
+            if (!compact && item.enabled && !item.scrollable) put("handle", JsonPrimitive(handle(item)))
             item.role?.let { put("role", JsonPrimitive(it)) }
             item.row?.let { put("row", JsonPrimitive(it)) }
             item.column?.let { put("column", JsonPrimitive(it)) }
             put("enabled", JsonPrimitive(item.enabled))
             put("clickable", JsonPrimitive(item.clickable))
             if (item.scrollable) put("scrollable", JsonPrimitive(true))
-            item.within?.let { put("within", JsonPrimitive(it)) }
+            item.within?.let { put("within", JsonPrimitive(shortenId(it, compact, pkg))) }
             item.description?.let { put("description", JsonPrimitive(it)) }
             item.placeholder?.let { put("placeholder", JsonPrimitive(it)) }
         }
 
-    fun entry(item: ScreenItem): JsonObject = buildJsonObject {
+    fun entry(item: ScreenItem, compact: Boolean = false, pkg: String? = null): JsonObject = buildJsonObject {
         put("text", JsonPrimitive(item.text))
         put("x", JsonPrimitive(item.centerX.roundToInt()))
         put("y", JsonPrimitive(item.centerY.roundToInt()))
@@ -127,7 +225,18 @@ object ScreenItems {
         if (item.selected) put("selected", JsonPrimitive(true))
         if (item.hint) put("hint", JsonPrimitive(true))
         if (item.password) put("password", JsonPrimitive(true))
-        else item.resourceId?.let { put("resource_id", JsonPrimitive(it)) }
+        else item.resourceId?.let { id ->
+            // In compact mode omit redundant resource_id on labeled text items; keep shortened id on unlabelled icon controls.
+            if (!compact || item.text.isBlank()) {
+                put("resource_id", JsonPrimitive(shortenId(id, compact, pkg ?: item.app)))
+            }
+        }
+    }
+
+    private fun shortenId(id: String, compact: Boolean, pkg: String?): String {
+        if (!compact || pkg.isNullOrBlank()) return id
+        val prefix = "$pkg:id/"
+        return if (id.startsWith(prefix)) "id/" + id.removePrefix(prefix) else id
     }
 
     private fun shortened(text: String) = if (text.length > MAX_CHARS) text.take(MAX_CHARS - 1) + "…" else text

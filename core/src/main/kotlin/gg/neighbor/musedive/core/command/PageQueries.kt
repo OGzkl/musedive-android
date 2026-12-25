@@ -25,9 +25,11 @@ internal class PageQueries(private val phone: PhoneActions, private val clock: C
         var window = if (start == pkg) phone.windowId() else -1
         var previous = false
         var pixels: IntArray? = null
+        var prior: IntArray? = null
+        var previousTree: Int? = null
         val gone = p.string("text_gone")
         val label = p.label()
-        val id = p.string("resource_id")
+        val id = p.string("resource_id")?.let { if (it.startsWith("id/")) "$pkg:$it" else it }
         while (clock.nowMs() <= until) {
             if (blocked()) return LinkResult.error("wait blocked")
             val event = phone.lastEventMs()
@@ -49,16 +51,23 @@ internal class PageQueries(private val phone: PhoneActions, private val clock: C
             var stable = !visual
             if (visual && hit) {
                 val next = sample?.invoke(checkNotNull(screen)) ?: return LinkResult.error("visual check unavailable")
-                stable = pixels?.contentEquals(next) == true
+                val tree = TreeSignature.of(screen)
+                stable = previousTree == tree && visuallyQuiet(prior, pixels, next)
+                prior = pixels.takeIf { previousTree == tree }
                 pixels = next
-            } else pixels = null
+                previousTree = tree
+            } else {
+                prior = null
+                pixels = null
+                previousTree = null
+            }
             if (previous && hit && stable && clock.nowMs() <= until && !blocked() &&
                 phone.activePackage() == pkg && phone.windowId() == current)
                 return LinkResult.ok(buildJsonObject { put("outcome", "verified"); put("package", pkg) })
             previous = hit
             val left = until - clock.nowMs()
             if (left <= 0) break
-            if (hit && visual) clock.sleep(minOf(410L, left)) else phone.awaitChange(clock, event, minOf(100L, left))
+            if (hit && visual) clock.sleep(minOf(345L, left)) else phone.awaitChange(clock, event, minOf(100L, left))
         }
         return LinkResult.error("condition timeout")
     }
@@ -100,7 +109,7 @@ internal class PageQueries(private val phone: PhoneActions, private val clock: C
                 ?: return LinkResult.error("need a single visible settings list")
             if (path != null && current != path) return LinkResult.error("list changed")
             path = current
-            val page = items.groupBy { it.row?.let { n -> "row$n" } ?: "y${(it.centerY / 8).toInt()}" }
+            val page = items.groupBy { (it.row?.let { n -> "row$n" } ?: "y${(it.centerY / 8).toInt()}") to it.column }
                 .values.map { line -> line.joinToString(" · ") { it.text }.take(400) }
             if (page == previous) return result("no_progress")
             val offset = if (previous.isEmpty()) 0 else overlap(previous, page) ?: return result("uncertain_overlap")
@@ -123,10 +132,20 @@ internal class PageQueries(private val phone: PhoneActions, private val clock: C
     }
 
     companion object {
+        // Ignore a small recurring animation, but never hide motion spreading across the page.
+        fun visuallyQuiet(first: IntArray?, last: IntArray?, current: IntArray): Boolean {
+            if (last == null || last.size != current.size || current.isEmpty()) return false
+            val changed = current.indices.filter { current[it] != last[it] }
+            if (changed.size * 100 < current.size * 2) return true
+            if (first == null || first.size != current.size || changed.size * 10 > current.size) return false
+            return changed.all { first[it] != last[it] && first[it] == current[it] }
+        }
+
         /** Prefer a unique contiguous suffix. One sticky leading header may precede a two-row match. */
         fun overlap(old: List<String>, next: List<String>): Int? {
-            for (skip in 0..1) {
-                val matches = (1 + skip..minOf(old.size, next.size - skip)).filter { n ->
+            for (skip in 0..minOf(3, next.size)) {
+                if (skip > 1 && old.take(skip) != next.take(skip)) continue
+                val matches = ((if (skip == 0) 1 else 2)..minOf(old.size - if (skip > 1) skip else 0, next.size - skip)).filter { n ->
                     old.takeLast(n) == next.subList(skip, skip + n)
                 }
                 if (matches.size > 1) return null

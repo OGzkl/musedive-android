@@ -4,6 +4,7 @@
 package gg.neighbor.musedive
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import gg.neighbor.musedive.core.command.CommandTrace
 import gg.neighbor.musedive.core.cue.TalkPhase
@@ -21,6 +22,15 @@ class MuseDiveApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifications.createChannels(this)
+        gg.neighbor.musedive.a11y.shizuku.ShizukuBridge.init(this, prefs)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            gg.neighbor.musedive.a11y.LocalOcr.trimMemory()
+            gg.neighbor.musedive.a11y.NativeVision.trimMemoryAll()
+        }
     }
 }
 

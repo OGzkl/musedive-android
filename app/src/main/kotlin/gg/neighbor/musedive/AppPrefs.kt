@@ -36,6 +36,27 @@ class AppPrefs(context: Context) {
         it.name == prefs.getString("action_speed", null)
     } ?: ActionSpeed.BALANCED)
     val actionSpeed = speedChoice.asStateFlow()
+    private val animations = MutableStateFlow(prefs.getBoolean("task_no_animation", false))
+    private val keyboard = MutableStateFlow(prefs.getBoolean("task_no_keyboard", false))
+    val taskNoAnimation = animations.asStateFlow()
+    val taskNoKeyboard = keyboard.asStateFlow()
+
+    fun setTaskNoAnimation(value: Boolean) {
+        animations.value = value
+        prefs.edit().putBoolean("task_no_animation", value).apply()
+    }
+
+    fun setTaskNoKeyboard(value: Boolean) {
+        keyboard.value = value
+        prefs.edit().putBoolean("task_no_keyboard", value).apply()
+    }
+
+    private val shizuku = MutableStateFlow(prefs.getBoolean(SHIZUKU_ENABLED, false))
+    val shizukuEnabled: StateFlow<Boolean> = shizuku.asStateFlow()
+    fun setShizukuEnabled(value: Boolean) {
+        shizuku.value = value
+        prefs.edit().putBoolean(SHIZUKU_ENABLED, value).apply()
+    }
     fun setSpeed(value: ActionSpeed) {
         speedChoice.value = value
         prefs.edit().putString("action_speed", value.name).apply()
@@ -88,5 +109,6 @@ class AppPrefs(context: Context) {
         const val BLOCKED = "blocked_packages"
         const val AGREED = "disclosure_agreed"
         const val SHOULD_RUN = "should_run"
+        const val SHIZUKU_ENABLED = "shizuku_enabled"
     }
 }

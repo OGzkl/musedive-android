@@ -8,6 +8,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
 import gg.neighbor.musedive.talk.TalkActivity
@@ -18,6 +19,13 @@ import gg.neighbor.musedive.talk.TalkTrigger
  * accessibility button; reading and acting happen in [AccessibilityPhone] when a Muse command asks for it.
  */
 class PilotAccessibilityService : AccessibilityService() {
+    internal data class WindowState(
+        val activePackage: String?,
+        val activeWindowId: Int,
+        val visiblePackages: Set<String>,
+        val capturedAtMs: Long,
+    )
+
     @Volatile var touchEpoch = 0L
         private set
     @Volatile var inputEpoch = 0L
@@ -29,6 +37,7 @@ class PilotAccessibilityService : AccessibilityService() {
     internal val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
     @Volatile var lastEventMs: Long = 0
         private set
+    @Volatile private var windowState: WindowState? = null
 
     private val buttonCallback = object : AccessibilityButtonController.AccessibilityButtonCallback() {
         override fun onClicked(controller: AccessibilityButtonController) {
@@ -36,9 +45,58 @@ class PilotAccessibilityService : AccessibilityService() {
         }
     }
 
+    internal fun cachedWindowState(): WindowState {
+        val now = SystemClock.uptimeMillis()
+        windowState?.takeIf { now - it.capturedAtMs in 0L..WINDOW_CACHE_TTL_MS }?.let { return it }
+        return freshWindowState()
+    }
+
+    internal fun freshWindowState(): WindowState {
+        val visible = mutableSetOf<String>()
+        var activePkg: String? = null
+        var activeWin = -1
+        for (w in runCatching { windows }.getOrDefault(emptyList())) {
+            if (w.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY ||
+                w.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD) continue
+            val pkg = w.root?.packageName?.toString()
+            if (pkg != null) visible += pkg
+            if (w.isActive) {
+                activePkg = pkg
+                activeWin = w.id
+            }
+        }
+        if (activeWin < 0 || activePkg == null) {
+            val root = runCatching { rootInActiveWindow }.getOrNull()
+            if (root != null) {
+                if (activeWin < 0) activeWin = root.windowId
+                if (activePkg == null) activePkg = root.packageName?.toString()
+            }
+        }
+        if (activePkg != null) visible += activePkg
+        return WindowState(activePkg, activeWin, visible, SystemClock.uptimeMillis()).also { windowState = it }
+    }
+
+    internal fun updateWindowState(activePackage: String?, activeWindowId: Int, visiblePackages: Set<String>) {
+        windowState = WindowState(activePackage, activeWindowId, visiblePackages, SystemClock.uptimeMillis())
+    }
+
+    private var previousKeyboardMode: Int? = null
+
+    internal fun suppressKeyboard(hide: Boolean) {
+        val controller = softKeyboardController
+        if (hide && previousKeyboardMode == null) {
+            val old = controller.showMode
+            if (old != SHOW_MODE_HIDDEN && controller.setShowMode(SHOW_MODE_HIDDEN)) previousKeyboardMode = old
+        } else if (!hide) {
+            val old = previousKeyboardMode ?: return
+            if (controller.showMode != SHOW_MODE_HIDDEN || controller.setShowMode(old)) previousKeyboardMode = null
+        }
+    }
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         PaymentStop.dismiss(this)
+        windowState = null
         current = this
         connected.value = true
         companionFace?.stop()
@@ -62,12 +120,19 @@ class PilotAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) touchEpoch++
-        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
-            event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) inputEpoch++
-        lastEventMs = SystemClock.uptimeMillis()
-        if (event != null && event.packageName?.toString() != packageName) changes.value = lastEventMs
-        if (current !== this || event == null || !PaymentStop.matches(event.eventType, event.packageName)) return
+        val type = event?.eventType ?: return
+        if (type == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) touchEpoch++
+        if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+            type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) inputEpoch++
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) windowState = null
+        val isSelf = event.packageName?.toString() == packageName
+        if (!isSelf) {
+            val now = SystemClock.uptimeMillis()
+            lastEventMs = now
+            changes.value = now
+        }
+        if (current !== this || !PaymentStop.matches(type, event.packageName, event.className)) return
         // Preserve shouldRun so the owner can restart the link by re-enabling accessibility.
         disableSelf()
         clear()
@@ -91,6 +156,8 @@ class PilotAccessibilityService : AccessibilityService() {
     }
 
     private fun clear() {
+        runCatching { suppressKeyboard(false) }
+        windowState = null
         edgeLight.clear()
         companionFace?.stop()
         companionFace = null
@@ -103,6 +170,7 @@ class PilotAccessibilityService : AccessibilityService() {
     }
 
     companion object {
+        private const val WINDOW_CACHE_TTL_MS = 500L
         internal val connected = kotlinx.coroutines.flow.MutableStateFlow(false)
         /** The connected service, or null while the owner has it turned off. */
         @Volatile var current: PilotAccessibilityService? = null

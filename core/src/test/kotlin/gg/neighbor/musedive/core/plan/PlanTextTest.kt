@@ -14,6 +14,11 @@ import kotlin.test.assertFailsWith
 
 /** Port of MuseDive for iPhone's Tests/PlanTextTests.swift: a plan must parse the same on both phones. */
 class PlanTextTest {
+    @Test fun targetedInputIsOneStep() {
+        expectSteps(planText("FILL 搜索 -> \"关键词\""), Step.Fill(listOf("搜索"), "关键词"))
+        expectSteps(planText("TYPE \"搜索\" \"关键词\""), Step.Type("搜索\" \"关键词"))
+    }
+
     private fun planText(vararg steps: String) = (listOf("ADVPILOT 1") + steps + "END").joinToString("\n")
     private fun planText(steps: List<String>) = planText(*steps.toTypedArray())
 

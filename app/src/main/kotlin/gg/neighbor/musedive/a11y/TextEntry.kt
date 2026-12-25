@@ -112,6 +112,6 @@ class TextEntry(private val service: AccessibilityService) {
 
     private fun field(node: AccessibilityNodeInfo): TextField {
         val text = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
-        return TextField(text, node.textSelectionStart, node.textSelectionEnd, node.isPassword, Session(node, service, epoch))
+        return TextField(text, node.textSelectionStart, node.textSelectionEnd, node.isPassword, Session(node, service, epoch), node.className?.toString())
     }
 }

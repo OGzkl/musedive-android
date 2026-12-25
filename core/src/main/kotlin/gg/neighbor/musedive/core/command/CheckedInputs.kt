@@ -6,7 +6,7 @@ import kotlinx.coroutines.ensureActive
 internal class InputStopped : Exception()
 
 /** One guard for the dispatcher, keyboard fallback methods, list reads and plan steps. */
-internal open class CheckedInputs(private val delegate: PhoneActions, private val before: () -> Unit) : PhoneActions by delegate {
+internal open class CheckedInputs(private val delegate: PhoneActions, private val before: suspend () -> Unit) : PhoneActions by delegate {
     private suspend fun check() {
         currentCoroutineContext().ensureActive()
         before()
@@ -15,9 +15,9 @@ internal open class CheckedInputs(private val delegate: PhoneActions, private va
         check()
         return delegate.tap(x, y, kind, target)
     }
-    override suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long): Boolean {
+    override suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long, fling: Boolean): Boolean {
         check()
-        return delegate.swipe(fromX, fromY, toX, toY, durationMs)
+        return delegate.swipe(fromX, fromY, toX, toY, durationMs, fling)
     }
     override suspend fun global(action: GlobalAction): Boolean {
         check()
@@ -30,6 +30,10 @@ internal open class CheckedInputs(private val delegate: PhoneActions, private va
     override suspend fun scroll(forward: Boolean): Boolean {
         check()
         return delegate.scroll(forward)
+    }
+    override suspend fun openPage(page: SystemPage): Boolean {
+        check()
+        return delegate.openPage(page)
     }
     override suspend fun launch(app: LauncherApp): Boolean {
         check()

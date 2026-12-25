@@ -21,6 +21,13 @@ internal object LocalOcr {
         warm?.close()
         warm = null
     } }
+    /** Immediately closes the warm ML Kit recognizer under OS memory trim to prevent LMKD kills of target apps. */
+    fun trimMemory() = synchronized(this) {
+        handler.removeCallbacks(close)
+        warm?.close()
+        warm = null
+    }
+
     @Synchronized private fun acquire(): TextRecognizer {
         val cached = warm
         warm = null
@@ -45,10 +52,24 @@ internal object LocalOcr {
         recognize(bitmap, region)
     }
 
-    suspend fun native(full: android.graphics.Bitmap, region: gg.neighbor.musedive.core.command.OcrRegion): List<ScreenItem>? {
+    suspend fun native(
+        full: android.graphics.Bitmap,
+        region: gg.neighbor.musedive.core.command.OcrRegion,
+        takeOwnership: Boolean = false,
+        onConsumed: () -> Unit = {},
+    ): List<ScreenItem>? {
         val crop = android.graphics.Bitmap.createBitmap(full, region.left, region.top,
             region.right - region.left, region.bottom - region.top)
-        val input = if (crop === full) full.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: return null else crop
+        val input = if (crop === full) {
+            if (takeOwnership) {
+                onConsumed()
+                full
+            } else {
+                full.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: return null
+            }
+        } else {
+            crop
+        }
         return recognize(input, region, reuse = true)
     }
 

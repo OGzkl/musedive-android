@@ -8,9 +8,9 @@ enum class ActionSpeed(val firstMs: Long, val quietMs: Long, val pollMs: Long) {
 }
 
 /**
- * When the screen is still enough to read after an action, from the time of the latest accessibility event (the
- * iPhone's `ActionSettle`, which watches video frames instead). Values are the iPhone's, to be re-measured on
- * Android phones.
+ * When the screen is still enough to read after an action, from the time of the latest accessibility event.
+ * Under continuous noisy events (blinking cursors, loaders, animations), falls back to structural-hash
+ * stability detection before hitting [CAP_MS].
  */
 object Settle {
     enum class Decision { WAITING, SETTLED, CAPPED }
@@ -22,6 +22,7 @@ object Settle {
     /** Upper bound for continuous motion. */
     const val CAP_MS = 2_500L
     const val POLL_MS = 50L
+    private const val STRUCTURAL_PROBE_START_MS = 450L
 
     fun decision(actionMs: Long, latestMs: Long, nowMs: Long, verified: Boolean = false,
                  speed: ActionSpeed = ActionSpeed.STABLE): Decision {
@@ -34,15 +35,30 @@ object Settle {
     /** Waits until the screen settles or the cap passes; true when it settled. */
     suspend fun waitForQuiet(phone: PhoneActions, clock: Clock, actionMs: Long, verified: Boolean = false): Boolean {
         val speed = phone.speed
+        val probeThreshold = maxOf(STRUCTURAL_PROBE_START_MS, speed.quietMs * 2)
+        var stableKey: Triple<String?, Int, Int>? = null
+        var lastProbeMs: Long? = null
         while (true) {
             val latest = phone.lastEventMs()
-            when (decision(actionMs, latest, clock.nowMs(), verified, speed)) {
+            val now = clock.nowMs()
+            when (decision(actionMs, latest, now, verified, speed)) {
                 Decision.SETTLED -> return true
                 Decision.CAPPED -> return false
                 Decision.WAITING -> {
+                    if (latest > actionMs && now - actionMs >= probeThreshold && (lastProbeMs == null || now - lastProbeMs >= speed.quietMs)) {
+                        val snap = phone.snapshot()
+                        lastProbeMs = clock.nowMs()
+                        if (snap != null && !snap.incomplete && snap.items.isNotEmpty()) {
+                            val key = Triple(snap.packageName, phone.windowId(), TreeSignature.of(snap))
+                            if (key == stableKey) return true
+                            stableKey = key
+                        } else {
+                            stableKey = null
+                        }
+                    }
                     val ready = if (verified || latest > actionMs) latest + speed.quietMs else actionMs + speed.firstMs
                     val remaining = minOf(ready, actionMs + CAP_MS) - clock.nowMs()
-                    phone.awaitChange(clock, latest, remaining.coerceIn(1L, 100L))
+                    if (remaining > 0) phone.awaitChange(clock, latest, remaining.coerceIn(1L, 100L))
                 }
             }
         }

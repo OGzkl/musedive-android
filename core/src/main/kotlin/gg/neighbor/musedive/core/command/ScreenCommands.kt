@@ -7,6 +7,8 @@ import gg.neighbor.musedive.core.command.ActionResults.Companion.fail
 import gg.neighbor.musedive.core.link.LinkResult
 import java.util.Base64
 import kotlin.math.roundToInt
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -19,10 +21,10 @@ internal class ScreenCommands(
     private val museConnected: () -> Boolean,
     private val frames: VisualFrame,
     private val clock: Clock,
+    private val history: DeltaHistory = DeltaHistory(clock),
     /** Stores a JPEG in the owner's Muse VM; returns its path there, or null. */
     private val upload: suspend (ByteArray) -> String?,
 ) {
-    private val history = DeltaHistory(clock)
     suspend fun sample(snap: ScreenSnapshot): IntArray? {
         val state = frames.state(snap) ?: return null
         val v = VisionRequest(false, null, true, false, emptyList(), Point(snap.width, snap.height), "wait")
@@ -34,83 +36,116 @@ internal class ScreenCommands(
         val snap = results.readable() ?: return fail("could not read the screen")
         val initial = frames.state(snap)
         if (initial == null) history.clear()
-        val key = initial?.let { "${it.pkg}/${it.window}/${it.rotation}/${it.width}/${it.height}/${it.generation}/${it.visible.sorted()}" }.orEmpty()
-        val texts = ScreenItems.toJson(snap.items, p.flag("detailed") == true, snap.height, p.string("prefer")?.take(100))
+        val key = frames.key(initial)
+        val detailed = p.flag("detailed") == true
+        val compact = p.flag("compact") == true
+        val layout = p.string("layout")
+        if (p.has("layout") && layout !in setOf("cards", "chat")) return fail("invalid layout")
+        fun serializeTree() = ScreenItems.toJson(snap.items, detailed, snap.height, p.string("prefer")?.take(100), compact, snap.packageName)
         val payload = linkedMapOf<String, JsonElement>(
             "width" to JsonPrimitive(snap.width.roundToInt()),
             "height" to JsonPrimitive(snap.height.roundToInt()),
-            "texts" to texts,
-            "truncated" to JsonPrimitive(snap.incomplete || texts.size < snap.items.size),
             "tree_complete" to JsonPrimitive(!snap.incomplete),
-            "retained" to JsonPrimitive(texts.size),
         )
+        fun attachTree() {
+            if ("texts" in payload) return
+            val texts = serializeTree()
+            payload["texts"] = texts
+            payload["truncated"] = JsonPrimitive(snap.incomplete || (!compact && texts.size < snap.items.size))
+            payload["retained"] = JsonPrimitive(texts.size)
+        }
+        if (layout != null && initial != null) payload["layout"] = VisualEvidence.layout(snap, layout)
+        if (compact) {
+            payload["compact"] = JsonPrimitive(true)
+            snap.packageName?.let { payload["package"] = JsonPrimitive(it) }
+        }
         if (snap.keyboardVisible) payload["keyboard_visible"] = JsonPrimitive(true)
         if (snap.protectedContent) payload["protected_content"] = JsonPrimitive(true)
         val speed = phone.speed
         frames.observe(snap)?.let { payload["observation_id"] = JsonPrimitive(it) }
-        val ocr = p.flag("ocr") == true
+        val autoVisual = initial != null && speed == ActionSpeed.BALANCED && layout == null &&
+            !compact && !detailed && listOf("ocr", "vision", "compare_frame_id", "include_image", "upload",
+                "since_observation_id", "ocr_region").none(p::has)
+        val autoOcr = autoVisual && (snap.visualFallbackSuggested || snap.items.isEmpty())
+        val autoIcons = autoVisual && snap.items.any { it.clickable && it.text.isBlank() &&
+            it.description.isNullOrBlank() && !it.password && !it.editable }
+        val ocr = p.flag("ocr") == true || autoOcr
         if (p.has("ocr_region") && (!ocr || p.string("ocr_region") == null)) return fail("invalid OCR region")
-        val inspect = p.flag("vision") == true || p.has("compare_frame_id")
-        val adaptive = ocr || inspect || p.has("since_observation_id") || p.flag("detailed") == true
+        val inspect = p.flag("vision") == true || p.has("compare_frame_id") || autoIcons
+        val adaptive = layout != null || p.flag("ocr") == true || p.flag("vision") == true || p.has("compare_frame_id") || p.has("since_observation_id") || detailed || compact
         val toVm = p.flag("upload") ?: (!adaptive && speed == ActionSpeed.STABLE)
+        val needsVisual = snap.items.isEmpty() || snap.visualFallbackSuggested
         val inline = p.flag("include_image") ?: (!adaptive && (speed == ActionSpeed.STABLE ||
-            (speed == ActionSpeed.BALANCED && snap.items.isEmpty() && !toVm)))
-        val vision = if (inspect || ocr) VisionRequest(ocr, p.string("ocr_region"), inspect, inline || toVm,
+            (speed == ActionSpeed.BALANCED && needsVisual && !toVm)))
+        val vision = if (inspect || ocr) VisionRequest(ocr, if (autoOcr) snap.visualRegion else p.string("ocr_region"), inspect, inline || toVm,
             snap.items.filter { it.app == snap.packageName && it.windowId == initial?.window && it.enabled &&
                 it.clickable && it.text.isBlank() && !it.editable && !it.password }.take(16),
             Point(snap.width, snap.height), key) else null
         if (inline || toVm || vision != null) {
-            val overhead = JsonObject(payload).toString().toByteArray().size + 2048
+            if (inline) attachTree()
+            val overhead = if (inline) JsonObject(payload).toString().toByteArray().size + 2048 else 0
             val budget = if (inline) minOf(INLINE_JPEG_BUDGET, ((256 * 1024 - overhead) / 4 * 3).coerceAtLeast(0))
                 else Int.MAX_VALUE
             when (val shot = shot(snap, SCREEN_QUALITY, budget, payload, vision)) {
                 is Screenshot.Frame -> {
-                    if (vision != null) {
-                        payload["vision_ms"] = JsonPrimitive(vision.elapsed)
-                        payload["vision_reduced"] = JsonPrimitive(vision.reduced)
-                        if (inspect) payload["icon_candidates"] = ScreenItems.toJson(vision.scaled(vision.icons, shot))
-                    }
                     if (ocr) {
                         val lines = vision?.lines?.let { vision.scaled(it, shot) }
                         payload["ocr_reused"] = JsonPrimitive(vision?.reused == true)
-                        if (lines != null && ScreenItems.protected(lines)) {
+                        if (lines != null && ScreenSafety.risky(lines)) {
                             frames.clear()
                             history.clear()
-                            return fail("protected content")
+                            throw HumanRequired()
                         }
                         if (lines == null) payload["ocr_unavailable"] = JsonPrimitive(true)
                         else payload["ocr_pixels"] = ScreenItems.toJson(lines.take(40))
                     }
-                    if (inline && shot is Screenshot.Jpeg) {
-                        payload["format"] = JsonPrimitive("jpeg-base64")
-                        payload["data_base64"] = JsonPrimitive(Base64.getEncoder().encodeToString(shot.bytes))
+                    if (!frames.stillValid()) return fail("screen changed during capture")
+                    val uploadResult = coroutineScope {
+                        val uploadJob = if (toVm && shot is Screenshot.Jpeg) async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { upload(shot.bytes) } else null
+                        attachTree()
+                        if (vision != null) {
+                            val evidence = VisualEvidence.match(snap, vision)
+                            if (evidence.isNotEmpty()) payload["visual_evidence"] = evidence
+                            payload["vision_ms"] = JsonPrimitive(vision.elapsed)
+                            payload["vision_reduced"] = JsonPrimitive(vision.reduced)
+                            if (inspect) payload["icon_candidates"] = ScreenItems.toJson(vision.scaled(vision.icons, shot))
+                        }
+                        if (inline && shot is Screenshot.Jpeg) {
+                            payload["format"] = JsonPrimitive("jpeg-base64")
+                            payload["data_base64"] = JsonPrimitive(Base64.getEncoder().encodeToString(shot.bytes))
+                        }
+                        uploadJob?.await()
                     }
                     if (toVm && shot is Screenshot.Jpeg) {
-                        val path = upload(shot.bytes)
-                        if (!frames.stillCurrent(results.readable())) {
+                        if (!frames.stillValid()) {
                             frames.clear()
                             return fail("screen changed during upload")
                         }
-                        path?.let { payload["vm_image_path"] = JsonPrimitive(it) }
+                        uploadResult?.let { payload["vm_image_path"] = JsonPrimitive(it) }
                     }
                 }
                 is Screenshot.Unavailable -> {
+                    if (shot.reason == "protected_content") throw HumanRequired()
                     if (shot.reason == "screen_changed") return fail("screen changed during capture")
                     val key = if (shot.reason == "exceeded_256kb_budget") "image_omitted" else "image_unavailable"
                     payload[key] = JsonPrimitive(shot.reason)
                 }
             }
         }
+        attachTree()
         if (initial != null && frames.valid(initial)) history.update(p, key, payload, vision?.grid)
         else history.clear()
         return LinkResult.ok(JsonObject(payload))
     }
 
     suspend fun capture(p: Params): JsonObject {
-        val quality = p.number("quality")?.takeIf { it.isFinite() }?.coerceIn(0.3, 0.85) ?: 0.65
+        val quality = p.number("quality")?.takeIf { it.isFinite() }?.coerceIn(0.3, 0.85) ?: SCREEN_QUALITY
         val snap = results.readable() ?: return fail("could not read screen")
+        val crop = p.string("region")
+        if (p.has("region") && (crop == null || OcrRegion.parse(crop, 10000, 10000) == null))
+            return fail("invalid capture region")
         val meta = mutableMapOf<String, JsonElement>()
-        return when (val shot = shot(snap, quality, INLINE_JPEG_BUDGET, meta)) {
+        return when (val shot = shot(snap, quality, INLINE_JPEG_BUDGET, meta, crop = crop)) {
             is Screenshot.Local -> fail("capture requires an encoded frame")
             is Screenshot.Jpeg -> LinkResult.ok(JsonObject(meta + mapOf(
                 "format" to JsonPrimitive("jpeg-base64"),
@@ -134,6 +169,7 @@ internal class ScreenCommands(
             "screen_sharing" to JsonPrimitive(r.accessibility),
             "screenshot_supported" to JsonPrimitive(r.screenshotSupported),
             "ime_access" to JsonPrimitive(r.imeAccess),
+            "shizuku_active" to JsonPrimitive(r.shizukuActive),
             "muse_connected" to JsonPrimitive(museConnected()),
             "paused" to JsonPrimitive(paused),
             "screen_width" to JsonPrimitive(size.x.roundToInt()),
@@ -142,25 +178,29 @@ internal class ScreenCommands(
     }
 
     private suspend fun shot(snap: ScreenSnapshot, quality: Double, budget: Int,
-        meta: MutableMap<String, JsonElement>, vision: VisionRequest? = null): Screenshot {
+        meta: MutableMap<String, JsonElement>, vision: VisionRequest? = null, crop: String? = null): Screenshot {
         val initial = frames.state(snap) ?: return Screenshot.Unavailable("protected_or_changed")
         val at = clock.nowMs()
-        val shot = phone.screenshot(ShotRequest(quality, budget, vision) { frames.valid(initial) })
+        val request = ShotRequest(quality, budget, vision, crop) { frames.valid(initial) }
+        val shot = phone.screenshot(request)
+        if (shot is Screenshot.Frame && crop != null && request.cropDp == null)
+            return Screenshot.Unavailable("region_not_supported")
         if (!frames.valid(initial)) return Screenshot.Unavailable("screen_changed")
         if (shot is Screenshot.Frame) {
-            val fresh = results.readable() ?: return Screenshot.Unavailable("screen_changed")
-            if (frames.state(fresh) != initial) return Screenshot.Unavailable("screen_changed")
-            frames.publish(initial, at, shot, meta)
+            frames.publish(initial, at, shot, meta, request.cropDp)
         }
         return shot
     }
 
     companion object {
-        /** Longest side and quality of `phone.screen`'s JPEG (the iPhone's 768 px at 0.62: about 60–120 KB). */
-        const val SCREEN_SIDE = 768
-        const val SCREEN_QUALITY = 0.62
-        /** `camera.capture`'s longest side, as the iPhone's. */
-        const val CAPTURE_SIDE = 768
+        /** Target long-side cap and 540 px short-side sweet spot (540x1200 on 20:9 displays). */
+        const val SCREEN_SIDE = 1200
+        const val SCREEN_QUALITY = 0.78
+        /** `camera.capture`'s primary long-side cap (paired with [TARGET_SHORT_SIDE]). */
+        const val CAPTURE_SIDE = 1200
+        const val FALLBACK_SIDE = 960
+        const val COMPACT_SIDE = 768
+        const val TARGET_SHORT_SIDE = 540
         /**
          * Largest JPEG sent inline: base64 makes it about 253 KB, which leaves room for the JSON around it inside
          * the 256 KiB `link.result` budget (LinkResult.fitted).

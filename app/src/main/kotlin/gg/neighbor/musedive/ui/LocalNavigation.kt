@@ -75,7 +75,7 @@ internal suspend fun navigateLocal(context: Context, route: LocalRoute, source: 
     val pendingKey = "pending_" + route.task.name
     if (revision != null && prefs.getString(pendingKey, null)?.startsWith(revision) == false)
         prefs.edit().remove(pendingKey).apply()
-    val phone = AccessibilityPhone(context)
+    val phone = gg.neighbor.musedive.a11y.shizuku.ShizukuPhone(context, AccessibilityPhone(context))
     val engine = QuickFlow(phone, AndroidClock, app.actionGate, app.status.trace) {
         val policy = app.prefs.policy.value
         policy.copy(paused = policy.paused || !app.prefs.agreed.value)

@@ -39,10 +39,20 @@ internal class ActionCommands(
         if ((p.has("x") || p.has("y")) && p.has("label") && !p.has("resource_id"))
             return fail("ambiguous tap")
         var target: ScreenItem? = null
-        val id = p.string("resource_id")
+        val id = p.string("resource_id")?.let {
+            if (it.startsWith("id/") && snap.packageName != null) "${snap.packageName}:$it" else it
+        }
         if (p.has("resource_id") && id.isNullOrBlank()) return fail("invalid resource")
         val visual = p.has("frame_id") || p.has("image_x") || p.has("image_y")
-        val raw: Point = if (visual) {
+        val raw: Point = if (p.has("handle")) {
+            if (!bound || focus || filtered || visual || id != null || listOf("x", "y", "label", "index").any(p::has))
+                return fail("handle requires observation_id and no other selector")
+            val hit = snap.items.singleOrNull {
+                !it.password && it.enabled && !it.scrollable && ScreenItems.handle(it) == p.string("handle")
+            } ?: return fail("stale or ambiguous handle")
+            target = hit
+            Point(hit.centerX, hit.centerY)
+        } else if (visual) {
             if (focus || listOf("x", "y", "label", "resource_id").any(p::has)) return fail("ambiguous visual tap")
             frames.consume(p, snap) ?: return fail("stale or invalid frame; observe again")
         } else if (id != null) {
@@ -91,6 +101,8 @@ internal class ActionCommands(
         if (window < 0 || window != phone.windowId() || event != phone.lastEventMs() ||
             rotation != phone.rotation() || snap.packageName != phone.activePackage() ||
             owner().paused || owner().blocksAny(phone.visiblePackages())) return fail("screen changed before tap")
+        val beforeFocus = if (focus) phone.focusedField() else null
+        val beforeInputEpoch = if (focus) phone.inputEpoch() else 0L
         val via = phone.tap(goal.x, goal.y, kind, target) ?: return fail("tap failed: the touch could not be delivered")
         val fields = mapOf(
             "tapped_x" to JsonPrimitive(goal.x.roundToInt()),
@@ -101,7 +113,13 @@ internal class ActionCommands(
             "via" to JsonPrimitive(via),
         )
         if (focus) {
-            Settle.waitForQuiet(phone, clock, start)
+            if (beforeFocus == null) {
+                waitUntil(FOCUS_TAP_WAIT_MS) { phone.focusedField() != null }
+            } else {
+                waitUntil(minOf(phone.speed.quietMs, FOCUS_SWITCH_WAIT_MS)) {
+                    phone.inputEpoch() != beforeInputEpoch || phone.focusedField()?.ref != beforeFocus.ref
+                }
+            }
             return LinkResult.ok(JsonObject(fields))
         }
         return results.finish(start, before, fields, fixedMs)
@@ -138,7 +156,7 @@ internal class ActionCommands(
         val before = results.signature()
         val start = clock.nowMs()
         val (from, to) = stroke
-        if (!phone.swipe(from.x, from.y, to.x, to.y, SwipeGeometry.durationMs(p.int("speed")))) {
+        if (!phone.swipe(from.x, from.y, to.x, to.y, SwipeGeometry.durationMs(p.int("speed")), p.flag("fling") == true)) {
             return fail("swipe failed: the gesture could not be delivered")
         }
         return results.finish(start, before)
@@ -166,7 +184,29 @@ internal class ActionCommands(
     }
 
     suspend fun open(p: Params): JsonObject {
-        val name = p.string("name")?.trim()?.ifEmpty { null } ?: return fail("phone.open requires app name")
+        val rawPage = p.string("page")?.trim()?.ifEmpty { null }
+        if (p.has("page") && rawPage == null) return fail("invalid system page")
+        val explicitPage = if (rawPage != null) SystemPage.parse(rawPage) ?: return fail("unknown system page: $rawPage") else null
+        val name = p.string("name")?.trim()?.ifEmpty { null }
+        val systemPage = explicitPage ?: SystemPage.fromOpenName(name)
+        if (systemPage != null) {
+            if (systemPage.pkg in owner().blockedPackages) return fail(BLOCKED)
+            val before = results.signature()
+            val start = clock.nowMs()
+            if (phone.openPage(systemPage) && waitUntil(OPEN_WAIT_MS) { phone.activePackage() == systemPage.pkg }) {
+                val fields = mapOf<String, JsonElement>(
+                    "opened" to JsonPrimitive(systemPage.wire),
+                    "package" to JsonPrimitive(systemPage.pkg),
+                    "page" to JsonPrimitive(systemPage.wire),
+                    "via" to JsonPrimitive("system_intent"),
+                    "outcome" to JsonPrimitive("verified"),
+                    "reason" to JsonPrimitive("ok"),
+                )
+                return results.finish(start, before, fields, verified = true)
+            }
+            if (explicitPage != null || name == null) return fail("could not open ${systemPage.wire}: appNotOpened")
+        }
+        if (name == null) return fail("phone.open requires app name")
         val app = when (val match = AppMatcher.match(phone.launcherApps(), name)) {
             is AppMatcher.Result.Found -> match.app
             is AppMatcher.Result.NotFound -> return fail(notFound(name, match.closest))
@@ -186,18 +226,22 @@ internal class ActionCommands(
         return results.finish(start, before, fields, verified = true)
     }
 
-    private suspend fun waitUntil(ms: Long, test: () -> Boolean): Boolean {
+    private suspend fun waitUntil(ms: Long, test: suspend () -> Boolean): Boolean {
         val until = clock.nowMs() + ms
-        while (!test()) {
-            if (clock.nowMs() >= until) return false
-            clock.sleep(POLL_MS)
+        while (true) {
+            val seen = phone.lastEventMs()
+            if (test()) return true
+            val left = until - clock.nowMs()
+            if (left <= 0) return false
+            phone.awaitChange(clock, seen, minOf(POLL_MS, left))
         }
-        return true
     }
 
     companion object {
         const val BLOCKED = "blocked by the owner's settings"
         const val HOME_WAIT_MS = 3_000L
+        const val FOCUS_TAP_WAIT_MS = 500L
+        const val FOCUS_SWITCH_WAIT_MS = 250L
         /** An app's first window can take several seconds on a cold start of a slow phone. */
         const val OPEN_WAIT_MS = 8_000L
         const val POLL_MS = 100L

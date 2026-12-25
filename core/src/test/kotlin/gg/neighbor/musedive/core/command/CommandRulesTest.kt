@@ -52,7 +52,7 @@ class CommandRulesTest {
 
     @Test
     fun typingMethodsAndIphoneNames() {
-        assertEquals(listOf(TypeMethod.SET_TEXT, TypeMethod.PASTE, TypeMethod.IME), TypeMethod.chain(null, imeAccess = true))
+        assertEquals(listOf(TypeMethod.SET_TEXT, TypeMethod.IME, TypeMethod.PASTE), TypeMethod.chain(null, imeAccess = true))
         assertEquals(listOf(TypeMethod.SET_TEXT, TypeMethod.PASTE), TypeMethod.chain("auto", imeAccess = false))
         assertEquals(listOf(TypeMethod.PASTE), TypeMethod.chain("clipboard_hop", true))
         assertEquals(listOf(TypeMethod.SET_TEXT), TypeMethod.chain("keyboard_ext", true))

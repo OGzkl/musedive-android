@@ -237,7 +237,7 @@ class PhoneDispatcherTest {
         val r = dispatcher.handle("phone.type", params("text" to "こんにちは 😀", "label" to "Message", "enter" to true))
         assertTrue(r.ok(), r.toString())
         val p = r.payload()
-        assertEquals("set_text", p["method"]!!.jsonPrimitive.content)
+        assertEquals("ime", p["method"]!!.jsonPrimitive.content)
         assertEquals("auto", p["requested_method"]!!.jsonPrimitive.content)
         assertEquals(7, p["length"]!!.jsonPrimitive.int)
         assertEquals(true, p["committed"]!!.jsonPrimitive.boolean)
@@ -248,6 +248,7 @@ class PhoneDispatcherTest {
 
     @Test
     fun typeFallsBackToPasteAfterAnUndoneSetText() = runTest {
+        phone.imeAccess = false
         // Uppercasing the original value must restore it exactly before paste.
         phone.field = TextField("AB", 2, 2)
         phone.transform = { it.uppercase() }
@@ -259,6 +260,7 @@ class PhoneDispatcherTest {
 
     @Test
     fun aFilledPasswordFieldIsNeverRewrittenFromItsMask() = runTest {
+        phone.imeAccess = false
         phone.field = TextField("••••", 4, 4, password = true)
         val pasted = dispatcher.handle("phone.type", params("text" to "x"))
         assertTrue(pasted.ok(), pasted.toString())

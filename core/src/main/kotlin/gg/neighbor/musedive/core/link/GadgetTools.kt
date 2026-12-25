@@ -25,13 +25,18 @@ object GadgetTools {
 
     val commands: JsonObject = buildJsonObject {
         tool("camera.capture", "Get a JPEG of the screen for icons or images, without reading texts. Needs Android 11 or later.", 30000,
-            optional = { param("quality", "number", "JPEG quality 0.3-0.85 (default 0.65).") })
+            optional = {
+                param("quality", "number", "JPEG quality 0.3-0.85 (default 0.78).")
+                param("region", "string", "Optional detail crop, normalized left,top,right,bottom. Use image coordinates relative to this crop with frame_id.")
+            })
         tool("phone.screen",
             "Read the screen size in dp and its texts from the accessibility tree: x, y is each text's centre to tap, w, h its size; " +
                 "entries may add editable, focused, checked, selected, hint or password. Use include_image=false, upload=false for text. " +
                 "Only request a JPEG for icons or images.", 30000,
             optional = {
+                param("layout", "string", "cards for collection rows/columns, chat for top-to-bottom alignment hints (not sender identity).")
                 param("detailed", "boolean", "Add roles and list positions. No image transfer by default.")
+                param("compact", "boolean", "Collapse multi-text list rows and shorten package resource IDs for lower token cost. No image transfer by default.")
                 param("vision", "boolean", "Local icon candidates for unlabelled clickable nodes and a comparison baseline. No image transfer by default.")
                 param("compare_frame_id", "string", "Compare with the preceding vision frame within 10s. changed_tiles is a 16x24 row-major grid. Changes do not prove completion.")
                 param("since_observation_id", "string", "Opt in to compact text_delta for the last screen. Resize the previous texts to size then replace indicated zero-based rows. Otherwise returns full texts.")
@@ -47,6 +52,7 @@ object GadgetTools {
                 param("y", "number", "Vertical coordinate in dp (0..height, e.g. 0..914).")
                 param("label", "string", "Visible text label to locate and tap instead of x,y.")
                 param("resource_id", "string", "Exact resource_id from the current screen. Must be unique in the active app, optionally narrowed by exact label.")
+                param("handle", "string", "Single-use detailed screen control handle. Requires its observation_id, no other selector.")
                 param("index", "integer", "Zero-based exact match index. Requires observation_id.")
                 param("observation_id", "string", "Latest phone.screen ID, required for dp or index. Single use, 10 seconds.")
                 param("frame_id", "string", "For visual taps use the latest JPEG frame_id once within 10 seconds with image_x and image_y only, instead of dp or labels.")
@@ -85,6 +91,7 @@ object GadgetTools {
                 param("from_y", "number", "Start y in dp.")
                 param("to_x", "number", "End x in dp.")
                 param("to_y", "number", "End y in dp.")
+                param("fling", "boolean", "Release immediately for inertial scrolling (default false).")
                 param("speed", "integer", "Gesture speed 1..40 (default 12).")
             })
         tool("phone.open", "Open an installed app by its launcher name or package name.$RESULT", 45000,
@@ -92,6 +99,9 @@ object GadgetTools {
                 param("name", "string",
                     "App name as shown under its icon on this phone, or its package name (e.g. com.android.settings). " +
                         "System apps follow the phone's language (設定 for Settings).")
+            },
+            optional = {
+                param("page", "string", "Optional allow-listed Android Settings sub-page for direct jump (wifi, bluetooth, display, storage, sound, location, date, apps, accessibility, battery, notifications).")
             })
         tool("phone.home", "Go to the Home screen.$RESULT", 30000)
         tool("phone.back", "Press Android Back.$RESULT", 20000)
@@ -109,7 +119,7 @@ object GadgetTools {
                 param("package", "string", "Expected foreground package.")
                 param("label", "string", "Exact text to appear.")
                 param("text_gone", "string", "Exact text to disappear from the same page.")
-                param("visual_stable", "boolean", "Also require matching sampled colors on two frames. Use only when a transition is uncertain. No image upload.")
+                param("visual_stable", "boolean", "Also require a stable tree and under 2% sampled color changes or a small recurring animation. Use only when a transition is uncertain. No image upload.")
                 param("resource_id", "string", "Exact resource ID to appear.")
                 param("timeout_ms", "integer", "100 to 10000 milliseconds, default 5000.")
             })

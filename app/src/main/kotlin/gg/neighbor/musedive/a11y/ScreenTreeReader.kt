@@ -5,6 +5,8 @@ package gg.neighbor.musedive.a11y
 
 import android.accessibilityservice.AccessibilityService
 import android.graphics.Rect
+import gg.neighbor.musedive.a11y.VisibleArea
+import android.graphics.Region
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -19,100 +21,208 @@ import gg.neighbor.musedive.core.command.ScreenSnapshot
  */
 class ScreenTreeReader(private val service: AccessibilityService, private val display: DisplayInfo) {
     fun read(): ScreenSnapshot {
-        val size = display.sizeDp()
+        val density = display.density().toDouble()
+        val sizePx = display.sizePx()
+        val widthDp = sizePx.x / density
+        val heightDp = sizePx.y / density
+        val screenAreaPx = sizePx.x.toLong() * sizePx.y.toLong()
         val raw = mutableListOf<ScreenItem>()
-        val covering = mutableListOf<Rect>()
+        val coveredRegion = Region()
         val packages = mutableSetOf<String>()
         var keyboard = false
         var incomplete = false
+        var active: String? = null
+        var activeWindowId = -1
+        var largeVisualSurface = false
+        var surfaceBounds: Rect? = null
+        var contentTextCount = 0
+        val contentTopPx = (sizePx.y * 0.12).toInt()
+        val contentBottomPx = (sizePx.y * 0.88).toInt()
         // Topmost first, so each window knows what lies above it.
-        for (window in service.windows.sortedByDescending { it.layer }) {
+        for (window in (if (Build.VERSION.SDK_INT >= 30) service.windowsOnAllDisplays[android.view.Display.DEFAULT_DISPLAY].orEmpty()
+            else service.windows).sortedByDescending { it.layer }) {
             when (window.type) {
                 AccessibilityWindowInfo.TYPE_INPUT_METHOD -> {
                     // Its keys are not read, but what lies under them is hidden all the same.
                     keyboard = true
-                    covering += Rect().also(window::getBoundsInScreen)
+                    coveredRegion.op(VisibleArea.window(window), Region.Op.UNION)
                     continue
                 }
                 AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> continue
             }
-            val bounds = Rect().also(window::getBoundsInScreen)
+            val region = VisibleArea.window(window)
+            val visibleArea = Region(region)
+            visibleArea.op(Rect(0, 0, sizePx.x, sizePx.y), Region.Op.INTERSECT)
+            if (!visibleArea.op(coveredRegion, Region.Op.DIFFERENCE)) continue
+            coveredRegion.op(region, Region.Op.UNION)
+            val bounds = visibleArea.bounds
             val root = window.root ?: continue
             val app = root.packageName?.toString()?.also(packages::add)
+            if (window.isActive) {
+                active = app
+                activeWindowId = window.id
+            }
             val budget = intArrayOf(MAX_NODES)
-            collect(root, Scope(bounds, covering.toList(), app), raw, budget)
+            val scope = Scope(bounds, visibleArea, app, density, screenAreaPx, contentTopPx, contentBottomPx)
+            collect(root, scope, raw, budget)
             if (budget[0] < 0) incomplete = true
-            covering += bounds
+            if (scope.largeVisualSurface && !largeVisualSurface) {
+                largeVisualSurface = true
+                surfaceBounds = scope.surfaceBounds
+            }
+            contentTextCount += scope.contentTextCount
         }
-        val active = service.rootInActiveWindow?.packageName?.toString()
-        return ScreenSnapshot(size.x, size.y, ScreenItems.arrange(raw, size.x, size.y, full = true), active, keyboard, packages,
-            protectedContent = ScreenItems.protected(raw), incomplete = incomplete)
+        if (active == null || activeWindowId < 0) {
+            val activeRoot = service.rootInActiveWindow
+            if (activeRoot != null) {
+                if (active == null) active = activeRoot.packageName?.toString()
+                if (activeWindowId < 0) activeWindowId = activeRoot.windowId
+            }
+        }
+        if (active != null) packages += active
+        (service as? PilotAccessibilityService)?.updateWindowState(active, activeWindowId, packages.toSet())
+        val protected = ScreenItems.protected(raw)
+        val visualFallback = !protected && largeVisualSurface && contentTextCount <= 2
+        return ScreenSnapshot(
+            width = widthDp,
+            height = heightDp,
+            items = ScreenItems.arrange(raw, widthDp, heightDp, full = true),
+            packageName = active,
+            keyboardVisible = keyboard,
+            visiblePackages = packages,
+            protectedContent = protected,
+            incomplete = incomplete,
+            visualFallbackSuggested = visualFallback,
+            visualRegion = surfaceBounds?.let { VisibleArea.normalized(it, sizePx.x, sizePx.y) },
+        )
     }
 
-    /** The window being read: its bounds, the windows above it and its app. */
-    private class Scope(val window: Rect, val above: List<Rect>, val app: String?)
+    /** The window being read: its bounds, the windows above it, its app and cached display metrics. */
+    private class Scope(
+        val window: Rect,
+        var area: Region,
+        val app: String?,
+        val density: Double,
+        val screenAreaPx: Long,
+        val contentTopPx: Int,
+        val contentBottomPx: Int,
+    ) {
+        val idPrefix: String? = app?.let { "$it:id/" }
+        var largeVisualSurface = false
+        var surfaceBounds: Rect? = null
+        var contentTextCount = 0
+    }
 
-    private fun collect(node: AccessibilityNodeInfo, scope: Scope, out: MutableList<ScreenItem>, budget: IntArray,
-        parentId: String? = null, row: Int? = null, list: String? = null, path: String = "root", depth: Int = 0) {
+    private fun collect(
+        node: AccessibilityNodeInfo,
+        scope: Scope,
+        out: MutableList<ScreenItem>,
+        budget: IntArray,
+        parentId: String? = null,
+        row: Int? = null,
+        list: String? = null,
+        path: String = "root",
+        depth: Int = 0,
+    ) {
         if (depth > 80) { budget[0] = -1; return }
         if (budget[0]-- <= 0) return
-        val rowIndex = node.collectionItemInfo?.rowIndex?.takeIf { it >= 0 } ?: row
-        val id = node.viewIdResourceName?.takeIf { it.startsWith(scope.app + ":id/") && it.length <= 120 }
-        val container = if (node.isScrollable) path else list
-        if (node.isVisibleToUser) item(node, scope)?.let {
-            out.add(it.copy(within = parentId, row = rowIndex, listKey = list))
+        if (VisibleArea.offscreen(node)) return
+        val visible = node.isVisibleToUser
+        val scrollable = node.isScrollable
+        if (!visible && depth > 1 && !scrollable) return
+        val box = Rect().also(node::getBoundsInScreen)
+        if (!box.isEmpty && !Rect.intersects(box, scope.window)) return
+        val collectionItem = node.collectionItemInfo
+        val rowIndex = collectionItem?.rowIndex?.takeIf { it >= 0 } ?: row
+        val columnIndex = collectionItem?.columnIndex?.takeIf { it >= 0 }
+        val resId = node.viewIdResourceName?.takeIf { scope.idPrefix != null && it.startsWith(scope.idPrefix) && it.length <= 120 }
+        val container = if (scrollable) path else list
+        if (visible) {
+            val role = node.className?.toString()?.substringAfterLast('.')?.take(64)
+            if (!scope.largeVisualSurface && (role in VISUAL_SURFACE_ROLES ||
+                    (node.childCount == 0 && !node.isPassword && node.text.isNullOrBlank() &&
+                        node.contentDescription.isNullOrBlank())) && scope.screenAreaPx > 0) {
+                val clipped = Rect(box)
+                if (VisibleArea.clip(clipped, scope.area)) {
+                    val area = clipped.width().toLong() * clipped.height().toLong()
+                    if (area * 100 >= scope.screenAreaPx * 25) {
+                        scope.largeVisualSurface = true
+                        scope.surfaceBounds = clipped
+                    }
+                }
+            }
+            item(node, scope, box, role, resId, rowIndex, columnIndex, scrollable)?.let {
+                if (it.text.isNotBlank() && box.centerY() in scope.contentTopPx..scope.contentBottomPx) {
+                    scope.contentTextCount++
+                }
+                out.add(it.copy(within = parentId, row = rowIndex, listKey = list))
+            }
         }
-        for (i in 0 until node.childCount) {
-            if (budget[0] <= 0) { budget[0] = -1; break }
-            val child = node.getChild(i) ?: continue
-            collect(child, scope, out, budget, id ?: parentId, rowIndex, container, "$path/$i", depth + 1)
+        val parentArea = scope.area
+        val viewport = if (scrollable && !box.isEmpty) Region(parentArea).apply {
+            op(box, Region.Op.INTERSECT)
+        } else parentArea
+        VisibleArea.children(node, viewport, budget) { i, child, area ->
+            scope.area = area
+            collect(child, scope, out, budget, resId ?: parentId, rowIndex, container, "$path/$i", depth + 1)
         }
+        scope.area = parentArea
     }
 
-    private fun item(node: AccessibilityNodeInfo, scope: Scope): ScreenItem? {
+    private fun item(
+        node: AccessibilityNodeInfo,
+        scope: Scope,
+        bounds: Rect,
+        role: String?,
+        resourceId: String?,
+        row: Int?,
+        column: Int?,
+        scrollable: Boolean,
+    ): ScreenItem? {
         val window = scope.window
-        val above = scope.above
         val password = node.isPassword
         val showingHint = node.isShowingHintText
-        val own = if (password) "" else node.text?.toString()?.takeIf { !showingHint }.orEmpty()
-        val hintText = node.hintText?.toString().orEmpty()
+        val rawText = if (password) "" else node.text?.toString().orEmpty()
+        val own = if (showingHint) "" else rawText
+        val hintText = if (password) "" else node.hintText?.toString().orEmpty()
+        val descText = if (password) "" else node.contentDescription?.toString().orEmpty()
+        val editable = node.isEditable
+        val clickable = node.isClickable
         val (text, hint) = when {
             password -> ScreenItems.PASSWORD_TEXT to false
             own.isNotBlank() -> own to false
-            node.isEditable && (showingHint || hintText.isNotBlank()) -> (hintText.ifBlank { node.text?.toString().orEmpty() }) to true
-            else -> node.contentDescription?.toString().orEmpty() to false
+            editable && (showingHint || hintText.isNotBlank()) -> (hintText.ifBlank { rawText }) to true
+            else -> descText to false
         }
-        if (text.isBlank() && !node.isEditable && !node.isClickable) return null
-        val box = Rect().also(node::getBoundsInScreen)
+        if (text.isBlank() && !editable && !clickable) return null
+        val box = Rect(bounds)
         if (!box.intersect(window)) return null
-        if (above.any { it.contains(box.centerX(), box.centerY()) }) return null
-        val d = display.density().toDouble()
+        if (!VisibleArea.clip(box, scope.area)) return null
+        val d = scope.density
         return ScreenItem(
             text = text,
             left = box.left / d,
             top = box.top / d,
             right = box.right / d,
             bottom = box.bottom / d,
-            editable = node.isEditable,
+            editable = editable,
             focused = node.isFocused,
             checked = isChecked(node),
             selected = node.isSelected,
             hint = hint,
             password = password,
             windowId = node.windowId,
-            role = node.className?.toString()?.substringAfterLast('.')?.take(64),
+            role = role,
             enabled = node.isEnabled,
-            clickable = node.isClickable,
-            scrollable = node.isScrollable,
-            description = if (password) null else node.contentDescription?.toString()?.take(160),
+            clickable = clickable,
+            scrollable = scrollable,
+            description = if (password) null else descText.takeIf { it.isNotEmpty() }?.take(160),
             placeholder = if (password) null else hintText.takeIf { it.isNotBlank() }?.take(160),
-            row = node.collectionItemInfo?.rowIndex?.takeIf { it >= 0 },
-            column = node.collectionItemInfo?.columnIndex?.takeIf { it >= 0 },
+            row = row,
+            column = column,
             ref = node,
             app = scope.app,
-            resourceId = if (password) null else node.viewIdResourceName?.takeIf {
-                it.length <= 120 && it.startsWith(scope.app + ":id/")
-            },
+            resourceId = if (password) null else resourceId,
         )
     }
 
@@ -123,5 +233,6 @@ class ScreenTreeReader(private val service: AccessibilityService, private val di
     private companion object {
         /** Bounds the walk of a pathological tree (a huge list); real screens have a few hundred nodes. */
         const val MAX_NODES = 4_000
+        val VISUAL_SURFACE_ROLES = setOf("SurfaceView", "TextureView", "GLSurfaceView", "FlutterView", "WebView", "UnityPlayer")
     }
 }

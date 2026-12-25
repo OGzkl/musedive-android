@@ -8,4 +8,16 @@
     <string name="speed_fast_hint">待機を短縮し、要求時のみ画面を送信します。</string>
     <string name="speed_trace">間隔には通信、処理、待機時間が含まれます。</string>
     <string name="speed_gap">前の処理から %1$d ms</string>
+    <string name="shizuku_title">Shizuku 高速エンジン（任意）</string>
+    <string name="shizuku_status_ready">Shizuku サービスが稼働中で許可済みです。高速読み取りが有効です。</string>
+    <string name="shizuku_status_permission">Shizuku サービスを検出しました。オンにすると権限を要求します。</string>
+    <string name="shizuku_status_stopped">Shizuku サービスが起動していません。先に Shizuku を起動してください。</string>
+    <string name="shizuku_status_not_installed">Shizuku は未インストールです。標準のユーザー補助モードを使用します。</string>
+    <string name="shizuku_fallback_note">Shizuku サービスが停止中のため、標準モードに自動切替しました。</string>
+    <string name="shizuku_need_service">有効にできません：Shizuku サービスが起動していません。先に起動して再試行してください。</string>
+    <string name="shizuku_need_install">有効にできません：この端末には Shizuku がインストールされていません。</string>
+    <string name="shizuku_pending_permission">Shizuku の権限確認を待っています…</string>
+    <string name="shizuku_denied">Shizuku の権限が拒否されました。オフのまま維持されます。</string>
+    <string name="task_no_animation">タスク中はシステムアニメーションを無効にする</string>
+    <string name="task_no_keyboard">タスク中はソフトキーボードを非表示にする</string>
 </resources>

@@ -19,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,9 @@ import gg.neighbor.musedive.core.command.ActionSpeed
 import gg.neighbor.musedive.BuildConfig
 import gg.neighbor.musedive.R
 import gg.neighbor.musedive.a11y.AppLauncher
+import gg.neighbor.musedive.a11y.shizuku.ShizukuBridge
+import gg.neighbor.musedive.a11y.shizuku.ShizukuState
+import gg.neighbor.musedive.a11y.shizuku.ShizukuToggleResult
 import gg.neighbor.musedive.cue.Notifications
 import gg.neighbor.musedive.link.MuseLinkService
 import gg.neighbor.musedive.museDive
@@ -56,6 +60,10 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
     val link by app.status.link.collectAsState()
     val trace by app.status.trace.entries.collectAsState()
     val speed by app.prefs.actionSpeed.collectAsState()
+    val shizukuEnabled by app.prefs.shizukuEnabled.collectAsState()
+    val shizukuState by ShizukuBridge.state.collectAsState()
+    val shizukuNotice by ShizukuBridge.lastNotice.collectAsState()
+    LaunchedEffect(Unit) { ShizukuBridge.refresh(context) }
     val heard by app.status.heard.collectAsState()
     val reply by app.status.reply.collectAsState()
     val hasTurn = heard.isNotBlank() || reply.isNotBlank()
@@ -119,6 +127,40 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                         ActionSpeed.BALANCED -> R.string.speed_default_hint
                         ActionSpeed.FAST -> R.string.speed_fast_hint
                     }), style = MuseType.note)
+                    val shizukuChecked = shizukuEnabled && shizukuState == ShizukuState.READY
+                    Toggle(stringResource(R.string.shizuku_title), shizukuChecked) { on ->
+                        if (on) ShizukuBridge.requestEnable(context, app.prefs)
+                        else ShizukuBridge.disable(app.prefs)
+                    }
+                    if (shizukuChecked) {
+                        val animations by app.prefs.taskNoAnimation.collectAsState()
+                        val keyboard by app.prefs.taskNoKeyboard.collectAsState()
+                        Toggle(stringResource(R.string.task_no_animation), animations, app.prefs::setTaskNoAnimation)
+                        Toggle(stringResource(R.string.task_no_keyboard), keyboard, app.prefs::setTaskNoKeyboard)
+                    }
+                    val shizukuHint = when (shizukuNotice) {
+                        ShizukuToggleResult.NOT_INSTALLED -> R.string.shizuku_need_install
+                        ShizukuToggleResult.SERVICE_NOT_RUNNING -> R.string.shizuku_need_service
+                        ShizukuToggleResult.PENDING_PERMISSION -> R.string.shizuku_pending_permission
+                        ShizukuToggleResult.PERMISSION_DENIED -> R.string.shizuku_denied
+                        else -> when {
+                            shizukuEnabled && shizukuState != ShizukuState.READY -> R.string.shizuku_fallback_note
+                            shizukuState == ShizukuState.READY -> R.string.shizuku_status_ready
+                            shizukuState == ShizukuState.PERMISSION_REQUIRED -> R.string.shizuku_status_permission
+                            shizukuState == ShizukuState.SERVICE_NOT_RUNNING -> R.string.shizuku_status_stopped
+                            else -> R.string.shizuku_status_not_installed
+                        }
+                    }
+                    val shizukuError = shizukuNotice in setOf(
+                        ShizukuToggleResult.NOT_INSTALLED,
+                        ShizukuToggleResult.SERVICE_NOT_RUNNING,
+                        ShizukuToggleResult.PERMISSION_DENIED,
+                    ) || (shizukuEnabled && shizukuState != ShizukuState.READY)
+                    Text(
+                        stringResource(shizukuHint),
+                        style = MuseType.small,
+                        color = if (shizukuError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 SectionHeading("03", stringResource(R.string.details_setup))
                 Module {

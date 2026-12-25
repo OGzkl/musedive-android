@@ -5,10 +5,18 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
 /** All encoding passes must use the same captured bitmap. */
-class ShotRequest(val quality: Double, val budget: Int, val vision: VisionRequest? = null, val valid: () -> Boolean) {
+class ShotRequest(val quality: Double, val budget: Int, val vision: VisionRequest? = null,
+    val crop: String? = null, val valid: () -> Boolean) {
+    var cropDp: ScreenItem? = null
     fun fit(captures: Int = 1, encode: (Int, Double) -> Screenshot): Screenshot {
-        val levels = listOf(quality, minOf(quality, .50), minOf(quality, .35)).distinct()
-        val passes = levels.map { ScreenCommands.CAPTURE_SIDE to it } + (512 to levels.last())
+        val midQuality = minOf(quality, .50)
+        val lowQuality = minOf(quality, .35)
+        val passes = buildList {
+            add(ScreenCommands.CAPTURE_SIDE to quality)
+            if (midQuality != quality) add(ScreenCommands.CAPTURE_SIDE to midQuality)
+            add(ScreenCommands.FALLBACK_SIDE to lowQuality)
+            add(ScreenCommands.COMPACT_SIDE to lowQuality)
+        }.distinct()
         for ((index, pass) in passes.withIndex()) {
             if (!valid()) return Screenshot.Unavailable("screen_changed")
             val image = encode(pass.first, pass.second)
@@ -18,6 +26,12 @@ class ShotRequest(val quality: Double, val budget: Int, val vision: VisionReques
         }
         return Screenshot.Unavailable("exceeded_256kb_budget")
     }
+
+    companion object {
+        const val CAPTURE_SIDE = ScreenCommands.CAPTURE_SIDE
+        const val TARGET_SHORT_SIDE = ScreenCommands.TARGET_SHORT_SIDE
+        const val SCREEN_QUALITY = ScreenCommands.SCREEN_QUALITY
+    }
 }
 
 /** Published JPEG coordinates refer to the full upright display as observed at capture time. */
@@ -25,11 +39,15 @@ internal class VisualFrame(private val phone: PhoneActions, private val clock: C
     private val gate: CommandGate, private val owner: () -> OwnerPolicy) {
     data class State(val pkg: String, val window: Int, val rotation: Int, val width: Double, val height: Double,
         val tree: Int, val keyboard: Boolean, val visible: Set<String>, val generation: Long, val event: Long)
-    private data class Frame(val id: String, val state: State, val at: Long, val width: Int, val height: Int)
+    private data class Frame(val id: String, val state: State, val at: Long, val width: Int, val height: Int, val crop: ScreenItem?)
     private var current: Frame? = null
 
     private data class Observation(val id: String, val state: State, val at: Long, val items: List<ScreenItem>)
     private var observation: Observation? = null
+
+    fun key(s: State?): String =
+        s?.let { "${it.pkg}/${it.window}/${it.rotation}/${it.width}/${it.height}/${it.generation}/${it.visible.sorted()}" }.orEmpty()
+
     fun observe(snap: ScreenSnapshot): String? {
         val state = state(snap) ?: return null
         val id = UUID.randomUUID().toString()
@@ -44,6 +62,8 @@ internal class VisualFrame(private val phone: PhoneActions, private val clock: C
     }
     fun clear() { current = null; observation = null }
     fun stillCurrent(snap: ScreenSnapshot?) = snap != null && current != null && current?.state == state(snap)
+    fun stillValid(): Boolean = current?.state?.let(::valid) == true
+    fun cachedSignature(): Int? = observation?.state?.takeIf(::valid)?.tree ?: current?.state?.takeIf(::valid)?.tree
 
     fun state(s: ScreenSnapshot): State? {
         val pkg = s.packageName ?: return null
@@ -61,8 +81,9 @@ internal class VisualFrame(private val phone: PhoneActions, private val clock: C
             s.event == phone.lastEventMs() && !policy.blocksAny(s.visible) && phone.visiblePackages() == s.visible
     }
 
-    fun publish(s: State, at: Long, shot: Screenshot.Frame, out: MutableMap<String, JsonElement>) {
-        val frame = Frame(UUID.randomUUID().toString(), s, at, shot.width, shot.height)
+    fun publish(s: State, at: Long, shot: Screenshot.Frame, out: MutableMap<String, JsonElement>, crop: ScreenItem? = null) {
+        val frame = Frame(UUID.randomUUID().toString(), s, at, shot.width, shot.height, crop)
+        if (crop != null) out["crop_dp"] = ScreenItems.entry(crop)
         current = frame
         out["frame_id"] = JsonPrimitive(frame.id)
         out["image_width"] = JsonPrimitive(frame.width)
@@ -78,6 +99,7 @@ internal class VisualFrame(private val phone: PhoneActions, private val clock: C
         val x = p.number("image_x") ?: return null
         val y = p.number("image_y") ?: return null
         if (!x.isFinite() || !y.isFinite() || x < 0 || y < 0 || x >= f.width || y >= f.height) return null
+        f.crop?.let { return Point(it.left + x * it.width / f.width, it.top + y * it.height / f.height) }
         return Point(x * snap.width / f.width, y * snap.height / f.height)
     }
 }

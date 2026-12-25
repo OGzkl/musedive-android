@@ -42,13 +42,21 @@ wait until the screen settles, then add:
 
 ### `phone.screen` (30 s)
 
-Params: `include_image` (boolean, default true), `upload` (boolean, default true).
+Set both `include_image` and `upload` to false for a tree-only read without automatic visual processing.
+Stable mode normally requests both. Balanced mode can run local OCR on sparse surfaces and inspect unlabeled icons.
+Use `ocr=true` with optional `ocr_region` for local text recognition or `vision=true` for icon candidates.
+The OCR region limits recognition only. These modes default to no image transfer.
+
+- Use `detailed=true` for control metadata and `handle`, or `compact=true` for collapsed rows.
+- `layout="cards"` groups collection cells with row metadata. `layout="chat"` gives geometric alignment in reading order. Alignment alone cannot identify the sender.
+- `visual_evidence` links OCR and icon hints to a handle when spatial matching is unambiguous. A `vis_only` box is not an executable control. Coordinates in `box_dp` are display dp.
+- A remote request on a recognized protected screen can pause control and return `human_required`. Stop the plan and let the owner take over. Do not retry automatically.
 
 Payload: `width`, `height` (dp); `texts`: a list of `{text, x, y, w, h}` (x, y = centre to tap, w, h = size), top
 to bottom then left to right, at most 300 entries of at most 200 characters. Optional keys appear only when true:
 `editable`, `focused`, `checked`, `selected`, `hint`, `password`. A password field is always
 `{"text": "[password field]", "password": true, …}`. With an image (Android 11+): `format: "jpeg-base64"`,
-`data_base64` (longest side 768 px) unless `include_image` is false, and `vm_image_path:
+`data_base64` (up to 540 px short side and 1200 px long side) unless `include_image` is false, and `vm_image_path:
 "gadget-data/android-screen.jpg"` when uploaded (as on the iPhone, `upload` works without `include_image`, which keeps
 the result small); when no image could be made, `image_unavailable` gives the reason and the texts still come back.
 The uploaded screenshot stays in the VM until the next one replaces it.
@@ -60,13 +68,18 @@ The uploaded screenshot stays in the VM until the next one replaces it.
 
 ### `camera.capture` (30 s)
 
-Params: `quality` (number 0.3–0.85, default 0.65). Payload: `format`, `data_base64`, `width`, `height` (pixels,
-longest side 768 as on the iPhone). When the JPEG would not fit the 256 KiB budget, quality and then size go down
+The optional `region` string uses normalized left, top, right, bottom coordinates, e.g. `"0.1,0.2,0.9,0.6"`.
+Each edge must span at least 32 source pixels. Only the crop is encoded, up to 1080 px on its long side.
+`crop_dp` gives its centre and dimensions on the display. Send crop-relative pixels with the returned `frame_id`.
+JPEG `quality` ranges from 0.3 to 0.85 and defaults to 0.78. The response includes `format`, `data_base64`, `width` and `height` in pixels. When the JPEG would not fit the 256 KiB budget, quality and then size go down
 until it does (at most about 190 KB). Android 11 or later.
 
 ### `phone.tap` (45 s)
 
-Params: `x`, `y` (dp) or `label` (+ `index`, default 0); `double`; `long_press_ms` (100–2000); `wait_s` (0.1–5,
+Use `handle` with the `observation_id` from the same detailed screen and no other selector.
+Observations expire after 10 seconds and are single-use. Read again after any scroll or content change.
+Alternatively supply `x`, `y` (dp) with `observation_id`, a unique `label` or a label with `index` and `observation_id`.
+Optional parameters include `double`; `long_press_ms` (100–2000); `wait_s` (0.1–5,
 fixed wait instead of settling). Payload: `tapped_x`, `tapped_y`, `confirmed_pointer: true`, `width`, `height`,
 `via` (`click_action` or `gesture`) + action result. Errors: `phone.tap requires x and y, or label`,
 `label not found on screen: <label>`.
@@ -74,7 +87,7 @@ fixed wait instead of settling). Payload: `tapped_x`, `tapped_y`, `confirmed_poi
 ### `phone.type` (60 s)
 
 Params: `text` (required, any Unicode); `x`, `y` or `label` (+ `index`) to tap the field first; `enter`; `clear`;
-`refocus` (accepted, ignored); `method`: `auto` (default: `set_text`, then `paste`, then `ime` until verified),
+`refocus` (accepted, ignored); `method`: `auto` (normally `set_text`, then `ime`, then `paste`, with IME preferred for appends or known rich controls and successful routes cached by app, class and edit mode),
 `set_text`, `paste`, `ime` (Android 13+). iPhone names map: `keyboard_ext` → `set_text`, `clipboard_hop` →
 `paste`, `hid` and `romaji` → `ime`.
 

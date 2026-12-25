@@ -62,7 +62,7 @@ class FakePhone(val clock: FakeClock) : PhoneActions {
         return if (target != null) "click_action" else "gesture"
     }
 
-    override suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long): Boolean {
+    override suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long, fling: Boolean): Boolean {
         items = items.map { it.copy(top = it.top - 100, bottom = it.bottom - 100) }.toMutableList()
         changed()
         return true

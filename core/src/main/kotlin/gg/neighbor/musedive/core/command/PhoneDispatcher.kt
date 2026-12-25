@@ -40,6 +40,7 @@ class PhoneDispatcher(
     private val listener: CommandListener = CommandListener.None,
     val trace: CommandTrace = CommandTrace(),
     private val gate: CommandGate = CommandGate(),
+    private val onHandoff: (() -> Unit)? = null,
 ) {
     private val device = phone
     // The gate grants only one command access to these counters at a time.
@@ -53,18 +54,47 @@ class PhoneDispatcher(
     private val operations = Operations()
     private var active: Operations.Entry? = null
     private var epoch = 0L
-    private fun beforeInput() {
+    private var inspected: Triple<String?, Int, Long>? = null
+    private fun stamp() = Triple(device.activePackage(), device.windowId(), device.lastEventMs())
+
+    private fun guardWindow() {
+        if (onHandoff != null && ScreenSafety.privateWindow(device.visiblePackages(), device.activePackage()))
+            throw HumanRequired()
+    }
+
+    private suspend fun beforeInput() {
         val entry = active ?: throw InputStopped()
         if (epoch != gate.generation || notAllowed(entry.command) != null) throw InputStopped()
+        guardWindow()
+        if (onHandoff != null && inspected != stamp()) {
+            // A new window must not inherit the coordinates authorized by an earlier observation.
+            if (entry.command == "phone.tap") throw InputStopped()
+            if (entry.command !in setOf("phone.home", "phone.back", "phone.open") &&
+                (phone.snapshot() == null || inspected != stamp())) throw InputStopped()
+            if (epoch != gate.generation || notAllowed(entry.command) != null) throw InputStopped()
+        }
         device.controlLight(true)
         entry.attempted = true
     }
     private val phone = object : CheckedInputs(device, ::beforeInput) {
         override suspend fun snapshot(): ScreenSnapshot? {
             val start = clock.nowMs()
-            return try { device.snapshot() } finally { readMs += clock.nowMs() - start }
+            guardWindow()
+            val before = stamp()
+            val snap = try { device.snapshot() } finally { readMs += clock.nowMs() - start }
+            if (onHandoff != null && snap != null) {
+                if (ScreenSafety.privateWindow(snap.visiblePackages, snap.packageName) ||
+                    snap.protectedContent || ScreenSafety.risky(snap.items)) throw HumanRequired()
+                inspected = before.takeIf { !snap.incomplete && before == stamp() }
+            }
+            return snap
+        }
+        override suspend fun focusedField(): TextField? {
+            guardWindow()
+            return device.focusedField()?.also { if (onHandoff != null && it.password) throw HumanRequired() }
         }
         override suspend fun screenshot(request: ShotRequest): Screenshot {
+            guardWindow()
             val start = clock.nowMs()
             return try {
                 device.screenshot(request).also {
@@ -78,11 +108,12 @@ class PhoneDispatcher(
             } finally { imageMs += clock.nowMs() - start }
         }
     }
-    private val results = ActionResults(this.phone, clock, owner)
     private val frames = VisualFrame(this.phone, clock, gate, owner)
+    private val history = DeltaHistory(clock)
+    private val results = ActionResults(this.phone, clock, owner, frames, history)
     private val actions = ActionCommands(this.phone, clock, results, owner, frames)
     private val typing = TypeCommand(this.phone, clock, results, actions)
-    private val screens = ScreenCommands(this.phone, results, owner, museConnected, frames, clock) { bytes ->
+    private val screens = ScreenCommands(this.phone, results, owner, museConnected, frames, clock, history) { bytes ->
         val start = clock.nowMs()
         try { upload(bytes) } finally { uploadMs += clock.nowMs() - start }
     }
@@ -117,6 +148,7 @@ class PhoneDispatcher(
         }
         val queue = clock.nowMs() - arrived
         active = op
+        inspected = null
         epoch = generation
         readMs = 0
         imageMs = 0
@@ -130,7 +162,12 @@ class PhoneDispatcher(
         try {
             val result = try {
                 if (generation != gate.generation) fail("stale command")
-                else notAllowed(command) ?: stoppable { perform(command, Params(params), arrived) }
+                else notAllowed(command) ?: stoppable { guardWindow(); perform(command, Params(params), arrived) }
+            } catch (_: HumanRequired) {
+                frames.clear()
+                history.clear()
+                onHandoff?.invoke()
+                fail("human_required", mapOf("requires_human" to JsonPrimitive(true)))
             } catch (_: InputStopped) {
                 fail("input stopped by owner or session change")
             }
