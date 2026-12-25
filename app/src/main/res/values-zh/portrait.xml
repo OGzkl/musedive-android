@@ -1,0 +1,7 @@
+<resources>
+    <string name="face_pending">正在同步 Muse 头像…</string>
+    <string name="face_ok">Muse 头像已同步</string>
+    <string name="face_denied">无法读取头像，请检查配对授权是否包含 gadget.identity.read。</string>
+    <string name="face_failed">暂未获取头像，将自动重试。</string>
+    <string name="face_refresh">刷新头像</string>
+</resources>

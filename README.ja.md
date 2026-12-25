@@ -1,12 +1,12 @@
-# MuseDive for Android
+# MuseHand for Android
 
 [English](README.md)
 
-Muse に話しかけると、Muse が Android の電話を操作します。MuseDive は電話を自分の Muse にガジェット
+Muse に話しかけると、Muse が Android の電話を操作します。MuseHand は電話を自分の Muse にガジェット
 （「MuseDive Android」）として登録し、Muse の `phone.*` の指示をユーザー補助（アクセシビリティ）サービスで
 実行します。画面の文字を読み、タップ・スワイプ・入力（日本語や絵文字も）・アプリを開くことができます。
 
-**[GitHub Releases から APK をダウンロード](https://github.com/notef-neighbor/musedive-android/releases)** ・ [設計](docs/DESIGN.md) ・ [対応コマンド](docs/API-REFERENCE.md)
+**[GitHub Releases から APK をダウンロード](https://github.com/OGzkl/MuseHand/releases)** ・ [設計](docs/DESIGN.md) ・ [対応コマンド](docs/API-REFERENCE.md)
 
 自分の Muse を使う非公式のコミュニティプロジェクトです。ESP32 基板は不要です。同じスマホでの接続は Mac と USB を使う方法を確認済みです。Mac を使わずに接続できたという利用者の報告も下記に紹介しています。開発中のため、重要な操作を頼むときは画面を確認してください。
 
@@ -36,15 +36,15 @@ Android 8.0（API 26）以上。Muse に画面の画像を渡すのは Android 1
 - または APK を電話にコピーして開きます（ファイルアプリに「不明なアプリのインストール」を許可）。
 
 Android 13 以降では、Google Play 以外から入れたアプリはそのままではユーザー補助をオンにできません。
-設定 › アプリ › MuseDive › ⋮ › **制限付き設定を許可** を先に押してください。セットアップのその段でも案内します。
+設定 › アプリ › MuseHand › ⋮ › **制限付き設定を許可** を先に押してください。セットアップのその段でも案内します。
 
 ## セットアップ（アプリの中）
 
 1. **ようこそ**
-2. **MuseDive が読むもの、その理由**: 読んで **同意する** を押します（これより前には何もオンにしません）。
-3. **ユーザー補助**: 設定 › ユーザー補助 で MuseDive をオンにします。
+2. **MuseHand が読むもの、その理由**: 読んで **同意する** を押します（これより前には何もオンにしません）。
+3. **ユーザー補助**: 設定 › ユーザー補助 で MuseHand をオンにします。
 4. **マイク** と 5. **通知**: どちらも許可します。
-6. **裏でも動き続けるようにする**: MuseDive を「最適化しない」／「制限なし」にします。
+6. **裏でも動き続けるようにする**: MuseHand を「最適化しない」／「制限なし」にします。
 7. **Muse とペアリング**（次の節）
 8. **MUSE の使い方**　タップで会話、長押しで非表示。左右の端までドラッグすると顔だけが残ります。顔をタップすると元に戻ります。クイック設定の「MUSE」タイルかアプリのホーム画面で、接続を保ったまま表示を切り替えられます。
 9. **開始**: つながりを始め、そのまま保ちます。通知に状態と **話す**・**一時停止**・**終了**（Muse の操作中は
@@ -52,20 +52,20 @@ Android 13 以降では、Google Play 以外から入れたアプリはそのま
 
 話すボタンを押して話すと、Muse が電話を操作します。今の画面はそのままです。終わると「Muse」と最後の答え、
 答えが無いときは「できたよ ✓」が出ます。**くわしく** では、セットアップの各項目、ペアリング、最近の指示
-（名前・結果・かかった時間だけで、画面の文字は残しません）、MuseDive が決して読んだり触ったりしないアプリの
+（名前・結果・かかった時間だけで、画面の文字は残しません）、MuseHand が決して読んだり触ったりしないアプリの
 一覧を見られます。
 
-音声での新しい会話は、MuseDive 専用のサイドチャットにまとめます。アプリの再起動や再接続後も同じチャットを使います。アプリのデータを消去したり再インストールしたりすると、新しいチャットになります。過去のメインチャットの履歴は移動しません。
+音声での新しい会話は、MuseHand 専用のサイドチャットにまとめます。アプリの再起動や再接続後も同じチャットを使います。アプリのデータを消去したり再インストールしたりすると、新しいチャットになります。過去のメインチャットの履歴は移動しません。
 
-**PayPay** を開いたことを検知すると、MuseDiveは自身のユーザー補助をオフにし、接続を停止します。制限が残る場合はPayPayを開き直してください。決済後は通知をタップするか、設定 → ユーザー補助 → MuseDive からオンに戻せます。
+**PayPay** を開いたことを検知すると、MuseHandは自身のユーザー補助をオフにし、接続を停止します。制限が残る場合はPayPayを開き直してください。決済後は通知をタップするか、設定 → ユーザー補助 → MuseHand からオンに戻せます。
 
 ## Muse とペアリング
 
 ### Muse Pair の QR コードで接続（0.1.2 以降）
 
-1. MuseDive で Mac または Windows を選び、パソコンの Bluetooth をオンにして Muse Pair（[Mac](https://museearth.ai/download/muse-pair)・[Windows](https://museearth.ai/download/muse-pair-windows)）を開きます。
+1. MuseHand で Mac または Windows を選び、パソコンの Bluetooth をオンにして Muse Pair（[Mac](https://museearth.ai/download/muse-pair)・[Windows](https://museearth.ai/download/muse-pair-windows)）を開きます。
 2. Muse Pair に [SDK トークン](https://gadgets.muse.ai/settings/sdk-tokens)を入力し、Muse の「設定 → デバイス」で表示された端末を追加します。
-3. MuseDive で QR コードを読み取ります。Google Play 開発者サービスが必要です。認証情報が含まれるため撮影・共有しないでください。Android 実機での接続は未検証です。
+3. MuseHand で QR コードを読み取ります。Google Play 開発者サービスが必要です。認証情報が含まれるため撮影・共有しないでください。Android 実機での接続は未検証です。
 
 次の方法を使う場合は「USB・Bluetooth・ファイルで接続」を選んでください。
 
@@ -73,9 +73,9 @@ Android 13 以降では、Google Play 以外から入れたアプリはそのま
 
 1. 初回だけ、Bluetooth が使える自分の Mac に USB でつなぎます。Android の開発者向けオプションで USB デバッグをオンにし、この Mac を許可します。周囲の端末が先に接続しないよう、人の少ない場所で行ってください。
 2. Mac に Xcode Command Line Tools と Android SDK Platform Tools を用意し、[中継スクリプト](mac-relay/start.command)を開きます。求められたらスマホのシリアル番号を入力し、Bluetooth を許可します。
-3. Android の MuseDive で「このスマホの Muse とつなぐ」を開き、[SDK トークン](https://gadgets.muse.ai/settings/sdk-tokens)をコピーし、「貼り付けて開始」を押します。
+3. Android の MuseHand で「このスマホの Muse とつなぐ」を開き、[SDK トークン](https://gadgets.muse.ai/settings/sdk-tokens)をコピーし、「貼り付けて開始」を押します。
 4. 案内が出たら同じスマホで Muse を開き、Devices で Allow community devices をオンにして MG-mac を追加します。Wi-Fi を聞かれたら Use current connection を選びます。
-5. MuseDive に戻って登録先を確認します。中継が終了したら USB を抜き、今回オンにした USB デバッグをオフにします。必要に応じて接続を開始します。以降は Mac は不要です。
+5. MuseHand に戻って登録先を確認します。中継が終了したら USB を抜き、今回オンにした USB デバッグをオフにします。必要に応じて接続を開始します。以降は Mac は不要です。
 
 ### Mac がない場合（上級者向け）
 
@@ -83,9 +83,9 @@ Muse に SSH と Android Debug Bridge（ADB）のアクセスを許可し、Mac 
 
 まずは権限を渡さず、自分の Muse にこう聞いてみてください。
 
-> Mac なしで Android の MuseDive をペアリングしたい。必要な機器と権限、各コマンドの目的、アクセスの解除方法を先に教えて。私が承認するまで変更しないで。
+> Mac なしで Android の MuseHand をペアリングしたい。必要な機器と権限、各コマンドの目的、アクセスの解除方法を先に教えて。私が承認するまで変更しないで。
 
-SSH と ADB はパソコンやスマホを広く操作できる権限です。自分で管理する機器だけを使い、操作を一つずつ確認してください。デバッグ接続をインターネットに公開せず、秘密鍵、SDK トークン、ペアリングファイルはチャットに貼らないでください。接続後は MuseDive で登録先を確認します。失敗した場合も、一時的な SSH アクセスと ADB の許可を解除し、今回有効にしたデバッグをオフにしてください。
+SSH と ADB はパソコンやスマホを広く操作できる権限です。自分で管理する機器だけを使い、操作を一つずつ確認してください。デバッグ接続をインターネットに公開せず、秘密鍵、SDK トークン、ペアリングファイルはチャットに貼らないでください。接続後は MuseHand で登録先を確認します。失敗した場合も、一時的な SSH アクセスと ADB の許可を解除し、今回有効にしたデバッグをオフにしてください。
 
 ### ペアリングファイル
 
@@ -101,7 +101,7 @@ bash Scripts/muse-pair.sh --token-file /path/to/sdk-token --out ~/muse-pairing-a
 
 スクリプトの案内に合わせて Muse アプリでガジェットを追加し、できたファイルを電話にコピーして（例:
 `adb push ~/muse-pairing-android.json /sdcard/Download/`）、**Muse とペアリング › ペアリングファイルを選ぶ**
-で選びます。MuseDive は Muse に確かめてから Android Keystore で暗号化して保存し、コピーを消すか聞きます。
+で選びます。MuseHand は Muse に確かめてから Android Keystore で暗号化して保存し、コピーを消すか聞きます。
 この電話用に新しいファイルを作ってください。iPhone のファイルを使い回すと、2 台が Muse の登録を取り合います。
 ファイルには Muse のトークンが入っているので、コミットや共有はしないでください。
 

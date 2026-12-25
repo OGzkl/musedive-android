@@ -25,6 +25,18 @@ data class ScreenItem(
     val ref: Any? = null,
     /** The package of the window the text is in, when known. */
     val app: String? = null,
+    val resourceId: String? = null,
+    val windowId: Int? = null,
+    val role: String? = null,
+    val row: Int? = null,
+    val column: Int? = null,
+    val enabled: Boolean = true,
+    val clickable: Boolean = false,
+    val scrollable: Boolean = false,
+    val within: String? = null,
+    val description: String? = null,
+    val placeholder: String? = null,
+    val listKey: String? = null,
 ) {
     val centerX get() = (left + right) / 2
     val centerY get() = (top + bottom) / 2
@@ -40,25 +52,68 @@ data class ScreenSnapshot(
     val packageName: String? = null,
     val keyboardVisible: Boolean = false,
     val visiblePackages: Set<String> = setOfNotNull(packageName),
+    val protectedContent: Boolean = false,
+    val incomplete: Boolean = false,
 )
 
 /** Turns the reader's raw nodes into the `texts` Muse gets: the iPhone's `{text, x, y, w, h}` shape and order. */
 object ScreenItems {
+    private val sensitive = Regex("验证码|动态口令|支付密码|银行卡号|one.time (code|password)|verification code|security code", RegexOption.IGNORE_CASE)
+    fun protected(items: List<ScreenItem>) = items.any { it.password || sensitive.containsMatchIn(it.text) ||
+        sensitive.containsMatchIn(it.description.orEmpty()) || sensitive.containsMatchIn(it.placeholder.orEmpty()) }
     const val MAX_ITEMS = 300
     const val MAX_CHARS = 200
     const val PASSWORD_TEXT = "[password field]"
     /** Texts whose centres are within this share of the screen height count as one row (the iPhone's 0.015). */
     const val ROW_SHARE = 0.015
 
-    fun arrange(raw: List<ScreenItem>, width: Double, height: Double): List<ScreenItem> {
+    fun arrange(raw: List<ScreenItem>, width: Double, height: Double, full: Boolean = false): List<ScreenItem> {
         val cleaned = raw.mapNotNull { clip(it, width, height) }
             .map { if (it.password) it.copy(text = PASSWORD_TEXT) else it }
             .map { it.copy(text = shortened(it.text.trim())) }
-            .filter { it.text.isNotEmpty() }
-        return ordered(withoutRepeats(cleaned), height).take(MAX_ITEMS)
+            .filter { it.text.isNotEmpty() || it.editable || it.clickable }
+        val sorted = ordered(withoutRepeats(cleaned), height)
+        return if (full) sorted else sorted.take(MAX_ITEMS)
     }
 
-    fun toJson(items: List<ScreenItem>): JsonArray = JsonArray(items.map(::entry))
+    fun toJson(items: List<ScreenItem>, detailed: Boolean = false, height: Double = Double.MAX_VALUE,
+        prefer: String? = null): JsonArray {
+        val ranked = items.indices.sortedBy { i ->
+            val item = items[i]
+            when {
+                item.focused || item.editable -> 0
+                !prefer.isNullOrBlank() && item.text.contains(prefer, ignoreCase = true) -> 1
+                item.clickable && item.centerY >= height * .75 -> 2
+                item.clickable || item.scrollable -> 3
+                else -> 4
+            }
+        }
+        val output = sortedMapOf<Int, JsonObject>()
+        var budget = 160 * 1024
+        for (i in ranked.take(MAX_ITEMS)) {
+            val obj = describe(items[i], detailed)
+            val cost = obj.toString().toByteArray().size + 1
+            if (cost <= budget) {
+                output[i] = obj
+                budget -= cost
+            }
+        }
+        return JsonArray(output.values.toList())
+    }
+
+    private fun describe(item: ScreenItem, detailed: Boolean): JsonObject =
+        if (!detailed || item.password) entry(item) else buildJsonObject {
+            entry(item).forEach { (key, value) -> put(key, value) }
+            item.role?.let { put("role", JsonPrimitive(it)) }
+            item.row?.let { put("row", JsonPrimitive(it)) }
+            item.column?.let { put("column", JsonPrimitive(it)) }
+            put("enabled", JsonPrimitive(item.enabled))
+            put("clickable", JsonPrimitive(item.clickable))
+            if (item.scrollable) put("scrollable", JsonPrimitive(true))
+            item.within?.let { put("within", JsonPrimitive(it)) }
+            item.description?.let { put("description", JsonPrimitive(it)) }
+            item.placeholder?.let { put("placeholder", JsonPrimitive(it)) }
+        }
 
     fun entry(item: ScreenItem): JsonObject = buildJsonObject {
         put("text", JsonPrimitive(item.text))
@@ -72,6 +127,7 @@ object ScreenItems {
         if (item.selected) put("selected", JsonPrimitive(true))
         if (item.hint) put("hint", JsonPrimitive(true))
         if (item.password) put("password", JsonPrimitive(true))
+        else item.resourceId?.let { put("resource_id", JsonPrimitive(it)) }
     }
 
     private fun shortened(text: String) = if (text.length > MAX_CHARS) text.take(MAX_CHARS - 1) + "…" else text
@@ -86,11 +142,16 @@ object ScreenItems {
     }
 
     /** A container repeating a text inside its own box adds nothing: the innermost box stays (first one on a tie). */
-    private fun withoutRepeats(items: List<ScreenItem>): List<ScreenItem> = items.filterIndexed { i, outer ->
-        items.withIndex().none { (j, inner) ->
-            j != i && inner.text == outer.text &&
-                outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom &&
-                (inner.width < outer.width || inner.height < outer.height || j < i)
+    private fun withoutRepeats(items: List<ScreenItem>): List<ScreenItem> {
+        val groups = items.indices.groupBy { items[it].text }
+        return items.filterIndexed { i, outer ->
+            outer.text.isBlank() || groups.getValue(outer.text).none { j ->
+                val inner = items[j]
+                j != i && inner.windowId == outer.windowId && inner.resourceId == outer.resourceId &&
+                    inner.row == outer.row && inner.editable == outer.editable &&
+                    outer.left <= inner.left && outer.top <= inner.top && outer.right >= inner.right && outer.bottom >= inner.bottom &&
+                    (inner.width < outer.width || inner.height < outer.height || j < i)
+            }
         }
     }
 

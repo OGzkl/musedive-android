@@ -1,0 +1,7 @@
+<resources>
+    <string name="face_pending">Syncing Muse avatar…</string>
+    <string name="face_ok">Muse avatar synced</string>
+    <string name="face_denied">Avatar permission denied. Check gadget.identity.read.</string>
+    <string name="face_failed">Avatar unavailable. Will retry automatically.</string>
+    <string name="face_refresh">Refresh avatar</string>
+</resources>

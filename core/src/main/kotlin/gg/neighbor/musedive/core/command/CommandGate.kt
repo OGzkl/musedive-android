@@ -20,9 +20,24 @@ class CommandGate {
     private val lock = Any()
     private val pending = ArrayDeque<Ticket>()
     private var occupied = false
+    private var isolated = false
+    fun invalidateFrames() = synchronized(lock) { generation++ }
+    @Volatile var generation: Long = 0
+        private set
+
+    /** Keep exclusive ownership until leave(), including the post-resume check. */
+    fun isolate() = synchronized(lock) {
+        check(occupied)
+        isolated = true
+        expireAll()
+    }
 
     /** Takes a place in line now, before any other wait, so that arrival order holds. */
-    fun reserve(limitMs: Long): Ticket = Ticket(limitMs).also { synchronized(lock) { pending.addLast(it) } }
+    fun reserve(limitMs: Long): Ticket = Ticket(limitMs).also {
+        synchronized(lock) {
+            if (isolated || pending.size >= 16) it.expired = true else pending.addLast(it)
+        }
+    }
 
     /** True when it is this ticket's turn; then [leave] must follow. False after the limit or when expired. */
     suspend fun enter(ticket: Ticket): Boolean {
@@ -50,11 +65,13 @@ class CommandGate {
     }
 
     fun leave() = synchronized(lock) {
+        isolated = false
         occupied = false
         wakeNext()
     }
 
     fun expireAll() = synchronized(lock) {
+        generation++
         val gone = pending.toList()
         pending.clear()
         gone.forEach {

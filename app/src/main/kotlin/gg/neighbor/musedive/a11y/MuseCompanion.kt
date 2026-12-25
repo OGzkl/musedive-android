@@ -29,7 +29,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     private val flagsBase = Params.FLAG_NOT_FOCUSABLE or Params.FLAG_NOT_TOUCH_MODAL
     private val params = Params(0, 0, Params.TYPE_ACCESSIBILITY_OVERLAY, flagsBase, PixelFormat.TRANSLUCENT).apply {
         gravity = Gravity.TOP or Gravity.LEFT
-        title = "MuseDive avatar"
+        title = "MuseHand avatar"
     }
     private val scope = MainScope()
     private val screen = MutableStateFlow(true)
@@ -41,6 +41,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     }
 
     fun start() {
+        scope.launch { app.pairing.portrait.face.collect { invalidate() } }
         screen.value = service.getSystemService(PowerManager::class.java).isInteractive &&
             !service.getSystemService(KeyguardManager::class.java).isKeyguardLocked
         service.registerReceiver(receiver, IntentFilter().apply {
@@ -75,7 +76,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
         val active = phase != TalkPhase.IDLE
         if (!resident && tucked) setTucked(false)
         if (!active || resident) suppressed = false
-        if (!allowed || suppressed || (!resident && !active) || !MusePixel.available) return hide()
+        if (!allowed || suppressed || (!resident && !active)) return hide()
         peeking = tucked && !active
         look = MuseLook(when (phase) {
             TalkPhase.IDLE -> if (working) MuseMode.THINKING else MuseMode.IDLE
@@ -196,30 +197,49 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
         return true
     }
 
-    private val bitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
-    private val pixels = IntArray(4096)
-    private val clock = MuseClock()
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { isFilterBitmap = false }
-    private val lamp = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val dest = Rect()
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bounds = RectF()
+    private val clip = Path()
+
     override fun onDraw(canvas: Canvas) {
         val side = width.toFloat()
-        val pose = clock.pose(look, SystemClock.uptimeMillis() / 1000.0)
-        if (MusePixel.render(MusePixel.Renderer.OVERLAY, pose, pixels)) {
-            bitmap.setPixels(pixels, 0, 64, 0, 0, 64, 64)
-            val inset = width / 12
-            dest.set(inset, inset, width - inset, width - inset)
-            if (peeking) {
-                val left = if (fx < .5f) -width * 2 / 3 else 0
-                dest.set(left, -width / 4, left + width * 5 / 3, width * 17 / 12)
-            }
-            canvas.drawBitmap(bitmap, null, dest, paint)
+        val r = side * .43f
+        val c = side / 2
+        val face = app.pairing.portrait.face.value
+        paint.color = Color.WHITE
+        canvas.drawCircle(c, c, r + dp(2), paint)
+        paint.color = Color.rgb(245, 215, 180)
+        canvas.drawCircle(c, c, r, paint)
+        if (face != null) {
+            val scale = 2 * r / maxOf(face.width, face.height)
+            val w = face.width * scale / 2
+            val h = face.height * scale / 2
+            bounds.set(c - w, c - h, c + w, c + h)
+            clip.reset()
+            clip.addCircle(c, c, r, Path.Direction.CW)
+            canvas.save()
+            canvas.clipPath(clip)
+            canvas.drawBitmap(face, null, bounds, paint)
+            canvas.restore()
+        } else {
+            paint.color = Color.rgb(65, 43, 32)
+            canvas.drawCircle(c - r * .34f, c, r * .09f, paint)
+            canvas.drawCircle(c + r * .34f, c, r * .09f, paint)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = r * .06f
+            canvas.drawArc(c-r*.2f, c+r*.08f, c+r*.2f, c+r*.32f, 15f, 150f, false, paint)
+            paint.style = Paint.Style.FILL
         }
-        // The SDK supplies RGB only. Keep lamp alpha independent of subsequent bitmap frames.
-        lamp.color = Color.BLACK or (MusePixel.accent(look.mode, look.working) ?: Color.WHITE)
-        if (!peeking) canvas.drawCircle(side / 2, side * .93f, side * .025f, lamp)
-        if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
-            postInvalidateDelayed(if (look.mode == MuseMode.IDLE) 150L else 40L)
+        if (!peeking) {
+            paint.color = Color.WHITE
+            canvas.drawCircle(side*.8f, side*.8f, side*.092f, paint)
+            paint.color = when (look.mode) {
+                MuseMode.LISTENING -> Color.rgb(36, 122, 236)
+                MuseMode.SPEAKING -> Color.rgb(158, 85, 210)
+                MuseMode.THINKING, MuseMode.BOOT -> Color.rgb(221, 137, 40)
+                else -> Color.rgb(41, 165, 101)
+            }
+            canvas.drawCircle(side*.8f, side*.8f, side*.068f, paint)
         }
     }
 }

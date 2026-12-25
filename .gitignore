@@ -9,3 +9,4 @@ captures/
 *.jks
 # Pairing files carry Muse tokens: never commit one.
 *muse-pairing*.json
+/app/src/main/assets/vosk-cn.zip

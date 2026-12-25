@@ -1,5 +1,20 @@
 # Third-party notices
 
+## CN.10 bundled Chinese OCR
+
+Google ML Kit Text Recognition, com.google.mlkit:text-recognition-chinese:16.0.1.
+https://developers.google.com/ml-kit/vision/text-recognition/v2/android
+https://developers.google.com/ml-kit/terms
+
+## CN.9.2 offline recognition
+
+Vosk Android 0.3.75 and vosk-model-small-cn-0.22 by Alpha Cephei, Apache License 2.0.
+https://github.com/alphacep/vosk-api and https://alphacephei.com/vosk/models
+Unmodified model ZIP SHA-256 3af8b0e7e0f835ae9d414ce5df580237a3cfb08d586c9fbbb0f7ff29ad5b14ba.
+JNA 5.18.1 by the JNA contributors, distributed here under the Apache 2.0 option.
+https://github.com/java-native-access/jna
+See LICENSE and the APK assets Apache-2.0.txt and third-party.txt.
+
 Created: 2026-12-16
 
 Code and data this repository is based on. The project itself is licensed under the Apache License 2.0 ([LICENSE](LICENSE)).

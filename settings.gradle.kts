@@ -14,7 +14,7 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "MuseDive-Android"
+rootProject.name = "MuseHand"
 
 include(":core")
 include(":app")

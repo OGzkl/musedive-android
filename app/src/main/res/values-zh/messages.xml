@@ -1,0 +1,5 @@
+<resources>
+    <string name="text_hint">给 Muse 发消息</string>
+    <string name="text_failed">暂未确认回复，请先查看对话，避免重复发送。</string>
+    <string name="text_busy">正在忙或连接已断开，请稍后再试。</string>
+</resources>

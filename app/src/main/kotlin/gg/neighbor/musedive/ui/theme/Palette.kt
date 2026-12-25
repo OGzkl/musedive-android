@@ -24,19 +24,19 @@ data class Palette(
 ) {
     companion object {
         val Light = Palette(
-            paper = Color(0xFFE4E4E1),
-            surface = Color(0xFFEFEFEC),
-            key = Color(0xFFF7F7F5),
-            ink = Color(0xFF111111),
+            paper = Color(0xFFFBF9F5),
+            surface = Color.White,
+            key = Color(0xFFF1EDE6),
+            ink = Color(0xFF26221E),
             // 6.0:1 on paper, 6.7:1 on surface.
             ink2 = Color(0xFF535351),
-            hairline = Color(0xFFCBCBC6),
+            hairline = Color(0xFFE5DED4),
             dark = false,
         )
         val Dark = Palette(
-            paper = Color(0xFF121212),
-            surface = Color(0xFF1C1C1C),
-            key = Color(0xFF262626),
+            paper = Color(0xFF1B1917),
+            surface = Color(0xFF292622),
+            key = Color(0xFF36312C),
             ink = Color(0xFFF2F2F2),
             // 9.4:1 on paper, 8.6:1 on surface.
             ink2 = Color(0xFFB8B8B5),
@@ -48,7 +48,7 @@ data class Palette(
 
 /** Colours that stay the same in light and dark. Filled keys carry black text on these. */
 object Signal {
-    val hero = Color(0xFFFF5B14)
+    val hero = Color(0xFFECC599)
     val stop = Color(0xFFF03A2E)
     /** A lamp that is off: its rim. */
     val socket = Color(0xFF757575)
@@ -56,7 +56,7 @@ object Signal {
     val on = Color(0xFF21854D)
     /** A step that is done. */
     val done = Color(0xFF31C66B)
-    val night = Color.Black
+    val night = Color(0xFF102931)
 }
 
 /** 8 dp grid: 24 outside, 16 inside a module. */
@@ -67,12 +67,12 @@ object Space {
     val l = 16.dp
     val xl = 24.dp
     val xxl = 32.dp
-    val side = 24.dp
+    val side = 16.dp
 }
 
 object Radius {
-    val key = 10.dp
-    val module = 14.dp
+    val key = 26.dp
+    val module = 22.dp
     val display = 22.dp
 }
 

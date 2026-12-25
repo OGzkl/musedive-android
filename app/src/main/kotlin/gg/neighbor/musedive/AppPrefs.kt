@@ -3,6 +3,8 @@
 
 package gg.neighbor.musedive
 
+import gg.neighbor.musedive.core.command.ActionSpeed
+
 import android.content.Context
 import java.util.UUID
 import gg.neighbor.musedive.core.command.OwnerPolicy
@@ -30,6 +32,14 @@ class AppPrefs(context: Context) {
     }
 
     private val resident = MutableStateFlow(prefs.getBoolean("resident", true))
+    private val speedChoice = MutableStateFlow(ActionSpeed.entries.firstOrNull {
+        it.name == prefs.getString("action_speed", null)
+    } ?: ActionSpeed.BALANCED)
+    val actionSpeed = speedChoice.asStateFlow()
+    fun setSpeed(value: ActionSpeed) {
+        speedChoice.value = value
+        prefs.edit().putString("action_speed", value.name).apply()
+    }
     val showAvatar = resident.asStateFlow()
 
     fun setAvatar(value: Boolean) {

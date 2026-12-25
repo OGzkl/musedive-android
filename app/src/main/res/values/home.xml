@@ -1,6 +1,6 @@
 <resources>
     <string name="home_phase_ready">Ready to talk</string>
-    <string name="home_phase_setup">Set up MuseDive</string>
+    <string name="home_phase_setup">Set up MuseHand</string>
     <string name="home_phase_off">Link is off</string>
     <string name="home_phase_paused">Access paused</string>
     <string name="home_phase_working">Muse is working</string>

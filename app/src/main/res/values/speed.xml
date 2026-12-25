@@ -1,0 +1,11 @@
+<resources>
+    <string name="speed_title">Action speed</string>
+    <string name="speed_stable">Stable</string>
+    <string name="speed_balanced">Auto</string>
+    <string name="speed_fast">Fast</string>
+    <string name="speed_slow_hint">Original timing. Screen reads include and upload images by default.</string>
+    <string name="speed_default_hint">Prefer text. Include an image when no nodes are found.</string>
+    <string name="speed_fast_hint">Shorter waits. Images only on request. Switch to Auto for slow pages.</string>
+    <string name="speed_trace">Duration includes local queueing. Gaps include network, processing and idle time.</string>
+    <string name="speed_gap">Gap before command: %1$d ms</string>
+</resources>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="text_hint">Muse にメッセージ</string>
+    <string name="text_failed">返信を確認できません。再送する前に会話を確認してください。</string>
+    <string name="text_busy">接続と処理状況を確認してください。</string>
+</resources>

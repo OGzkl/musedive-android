@@ -36,7 +36,10 @@ class HttpRequest(
     fun header(name: String): String? = headers.firstOrNull { it.first.equals(name, ignoreCase = true) }?.second
 }
 
-class HttpReply(val status: Int, val body: ByteArray)
+class HttpReply(val status: Int, val body: ByteArray,
+    val headers: List<gg.neighbor.musedive.core.muse.MuseHeader> = emptyList()) {
+    fun header(name: String) = headers.firstOrNull { it.key.equals(name, true) }?.value
+}
 
 /** Plain HTTPS to the Muse REST API (`/fetch_vms`, token refresh). The app implements it with OkHttp. */
 fun interface MuseHttp {

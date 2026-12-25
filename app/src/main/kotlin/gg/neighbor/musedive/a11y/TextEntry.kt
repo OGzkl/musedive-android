@@ -19,22 +19,34 @@ import kotlinx.coroutines.withContext
 
 /** Text entry into the focused field: set_text, paste and the accessibility input method (DESIGN.md 6.3). */
 class TextEntry(private val service: AccessibilityService) {
+    private data class Session(val node: AccessibilityNodeInfo, val service: AccessibilityService, val epoch: Long)
+    private val epoch get() = (service as? PilotAccessibilityService)?.inputEpoch ?: 0L
+
+    internal fun current(field: TextField): AccessibilityNodeInfo? {
+        val session = field.ref as? Session ?: return null
+        val node = session.node
+        if (session.service !== service || session.epoch != epoch || !node.refresh() ||
+            !node.isEditable || !node.isEnabled || !node.isFocused || node.isPassword != field.password ||
+            node.windowId != service.rootInActiveWindow?.windowId ||
+            node != service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) || session.epoch != epoch) return null
+        return node
+    }
     fun focused(): TextField? {
         val node = service.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return null
-        return if (node.isEditable) field(node) else null
+        return if (node.isEditable && node.isEnabled && node.windowId == service.rootInActiveWindow?.windowId)
+            field(node) else null
     }
 
     fun reread(field: TextField): TextField? {
-        val node = field.ref as? AccessibilityNodeInfo ?: return null
-        if (!node.refresh()) return null
-        return field(node)
+        val node = current(field) ?: return null
+        return field(node).copy(ref = field.ref)
     }
 
     fun setText(field: TextField, value: String, caret: Int): Boolean {
-        val node = field.ref as? AccessibilityNodeInfo ?: return false
+        val node = current(field) ?: return false
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, value) }
         if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return false
-        select(node, caret, caret)
+        if (current(field) != null) select(node, caret, caret)
         return true
     }
 
@@ -44,16 +56,16 @@ class TextEntry(private val service: AccessibilityService) {
      * keyboard's clipboard history would otherwise keep it in plain text.
      */
     suspend fun paste(field: TextField, text: String, replaceAll: Boolean): Boolean {
-        val node = field.ref as? AccessibilityNodeInfo ?: return false
-        val clip = ClipData.newPlainText("MuseDive", text)
+        val node = current(field) ?: return false
+        val clip = ClipData.newPlainText("MuseHand", text)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
         }
         val clipboard = service.getSystemService(ClipboardManager::class.java)
         val set = withContext(Dispatchers.Main) { runCatching { clipboard.setPrimaryClip(clip) }.isSuccess }
         if (!set) return false
-        if (replaceAll) select(node, 0, field.text.length)
-        val pasted = node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+        val pasted = current(field) != null && (!replaceAll || select(node, 0, field.text.length)) &&
+            current(field) != null && node.performAction(AccessibilityNodeInfo.ACTION_PASTE)
         if (field.password || node.isPassword) withContext(Dispatchers.Main) { runCatching { clear(clipboard) } }
         return pasted
     }
@@ -63,22 +75,23 @@ class TextEntry(private val service: AccessibilityService) {
     }
 
     fun imeCommit(field: TextField, text: String, replaceAll: Boolean): Boolean {
+        if (current(field) == null) return false
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false
         val connection = service.inputMethod?.currentInputConnection ?: return false
         if (replaceAll) connection.setSelection(0, field.text.length)
+        if (current(field) == null) return false
         connection.commitText(text, 1, null)
         return true
     }
 
     /** The field's own Enter action (Send, Search, Next…), else an Enter key from the input method. */
     fun enter(field: TextField): String? {
-        val node = field.ref as? AccessibilityNodeInfo
-        if (node != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            node.refresh()
+        val node = current(field) ?: return null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val imeEnter = AccessibilityAction.ACTION_IME_ENTER
             if (node.actionList.any { it.id == imeEnter.id } && node.performAction(imeEnter.id)) return "ime_enter_action"
         }
-        return if (sendKey(KeyEvent.KEYCODE_ENTER)) "ime_key" else null
+        return if (current(field) != null && sendKey(KeyEvent.KEYCODE_ENTER)) "ime_key" else null
     }
 
     fun sendKey(keyCode: Int): Boolean {
@@ -99,6 +112,6 @@ class TextEntry(private val service: AccessibilityService) {
 
     private fun field(node: AccessibilityNodeInfo): TextField {
         val text = if (node.isShowingHintText) "" else node.text?.toString().orEmpty()
-        return TextField(text, node.textSelectionStart, node.textSelectionEnd, node.isPassword, node)
+        return TextField(text, node.textSelectionStart, node.textSelectionEnd, node.isPassword, Session(node, service, epoch))
     }
 }

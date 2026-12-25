@@ -14,6 +14,7 @@ data class PilotPlan(val steps: List<Step>) {
         /** Every name is an acceptable label of the result. */
         data class Open(val names: List<String>) : Step()
         data class Tap(val labels: List<String>) : Step()
+        data class Ensure(val control: String, val goal: String) : Step()
         data class See(val labels: List<String>) : Step()
         data object Back : Step()
         data class Scroll(val direction: Direction) : Step()

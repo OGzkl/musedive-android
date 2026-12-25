@@ -26,6 +26,7 @@ import gg.neighbor.musedive.core.command.TapKind
 import gg.neighbor.musedive.core.command.TextField
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 
 object AndroidClock : Clock {
@@ -38,6 +39,11 @@ object AndroidClock : Clock {
  * off at any time, and then calls answer "not possible" instead of failing.
  */
 class AccessibilityPhone(context: Context) : PhoneActions {
+    private val lightOwner = Any()
+    override fun controlLight(active: Boolean, immediate: Boolean) {
+        service?.edgeLight?.signal(lightOwner, active, immediate)
+    }
+    override val speed get() = (app as gg.neighbor.musedive.MuseDiveApp).prefs.actionSpeed.value
     private val app = context.applicationContext
     private val display = DisplayInfo(app)
     private val launcher = AppLauncher(app)
@@ -53,6 +59,13 @@ class AccessibilityPhone(context: Context) : PhoneActions {
     )
 
     override fun lastEventMs() = service?.lastEventMs ?: 0L
+    override suspend fun awaitChange(clock: Clock, after: Long, timeoutMs: Long) {
+        val events = service?.changes ?: return clock.sleep(timeoutMs)
+        val start = clock.nowMs()
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMs) { events.first { it > after } }
+        val remaining = minOf(40L, timeoutMs) - (clock.nowMs() - start)
+        if (remaining > 0) clock.sleep(remaining)
+    }
     override fun displaySizeDp(): Point = display.sizeDp()
     override fun activePackage(): String? = service?.rootInActiveWindow?.packageName?.toString()
 
@@ -70,7 +83,23 @@ class AccessibilityPhone(context: Context) : PhoneActions {
 
     override suspend fun tap(x: Double, y: Double, kind: TapKind, target: ScreenItem?): String? {
         val s = service ?: return null
-        return GestureDriver(s, display).tap(x, y, kind, target?.ref as? AccessibilityNodeInfo)
+        val node = target?.ref as? AccessibilityNodeInfo
+        if (target != null) {
+            if (node == null || !node.refresh() || !node.isVisibleToUser || !node.isEnabled ||
+                node.isPassword || node.windowId != windowId() || node.windowId != target.windowId ||
+                node.packageName?.toString() != target.app || target.app != activePackage() ||
+                (target.resourceId != null && node.viewIdResourceName != target.resourceId)) return null
+            val density = display.density()
+            val box = android.graphics.Rect().also(node::getBoundsInScreen)
+            if (!box.contains((x * density).toInt(), (y * density).toInt())) return null
+            val text = when {
+                target.hint -> node.hintText ?: node.text
+                !node.isShowingHintText && !node.text.isNullOrBlank() -> node.text
+                else -> node.contentDescription
+            }
+            if (text?.toString()?.trim() != target.text) return null
+        }
+        return GestureDriver(s, display).tap(x, y, kind, node)
     }
 
     override suspend fun swipe(fromX: Double, fromY: Double, toX: Double, toY: Double, durationMs: Long): Boolean {
@@ -79,6 +108,18 @@ class AccessibilityPhone(context: Context) : PhoneActions {
     }
 
     override suspend fun global(action: GlobalAction): Boolean = service?.performGlobalAction(GlobalKeys.id(action) ?: return false) == true
+
+    override fun touchEpoch() = (service as? PilotAccessibilityService)?.touchEpoch ?: -1L
+    override suspend fun scrollList(window: Int, path: String, touch: Long): Boolean {
+        val s = service ?: return false
+        var node = s.rootInActiveWindow ?: return false
+        for (part in path.split('/').drop(1)) node = node.getChild(part.toIntOrNull() ?: return false) ?: return false
+        if (!node.refresh() || !node.isScrollable || !node.isVisibleToUser || sideways(node) ||
+            node.windowId != window || windowId() != window || node.packageName?.toString() != "com.android.settings" ||
+            touchEpoch() != touch) return false
+        val down = AccessibilityAction.ACTION_SCROLL_DOWN.id
+        return node.performAction(if (node.actionList.any { it.id == down }) down else AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+    }
 
     override suspend fun scroll(forward: Boolean): Boolean = withContext(Dispatchers.Default) {
         val s = service ?: return@withContext false
@@ -92,10 +133,16 @@ class AccessibilityPhone(context: Context) : PhoneActions {
     override suspend fun launch(app: LauncherApp): Boolean = AppLauncher(service ?: return false).launch(app)
     override fun homePackages(): Set<String> = launcher.homePackages()
 
-    override suspend fun screenshot(maxSide: Int, quality: Double): Screenshot {
+    override fun rotation() = display.rotation()
+    override fun windowId() = service?.rootInActiveWindow?.windowId ?: -1
+
+    override suspend fun recognize(image: Screenshot.Jpeg, region: gg.neighbor.musedive.core.command.OcrRegion) =
+        LocalOcr.read(image, region)
+
+    override suspend fun screenshot(request: gg.neighbor.musedive.core.command.ShotRequest): Screenshot {
         val s = service ?: return Screenshot.Unavailable("accessibility_off")
         val shooter = screenshotter?.takeIf { it.first === s }?.second ?: Screenshotter(s).also { screenshotter = s to it }
-        return shooter.jpeg(maxSide, quality)
+        return s.edgeLight.withoutGlow { withContext(Dispatchers.Default) { shooter.jpeg(request) } }
     }
 
     override suspend fun focusedField(): TextField? = service?.let { TextEntry(it).focused() }

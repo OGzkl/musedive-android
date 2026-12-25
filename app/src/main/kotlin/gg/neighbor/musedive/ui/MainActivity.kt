@@ -66,8 +66,13 @@ private fun Root(resumes: Int) {
     val holder = rememberSaveableStateHolder()
     val paired by context.museDive.pairing.paired.collectAsState()
     var refresh by remember { mutableIntStateOf(0) }
-    val setup = remember(resumes, refresh) { SetupState.read(context) }.copy(paired = paired)
-    var screen by rememberSaveable { mutableStateOf(if (setup.essentials && context.museDive.prefs.setupStep == null) Screen.HOME else Screen.SETUP) }
+    val connected by gg.neighbor.musedive.a11y.PilotAccessibilityService.connected.collectAsState()
+    val setup = remember(resumes, refresh, connected) { SetupState.read(context) }.copy(paired = paired)
+    // During a package update Android may rebind accessibility after the first composition.
+    // A returning owner can resume setup from Home without replaying the welcome page.
+    var screen by rememberSaveable { mutableStateOf(
+        if (setup.agreed && (paired || context.museDive.prefs.setupStep == null)) Screen.HOME else Screen.SETUP
+    ) }
     var returnTo by rememberSaveable { mutableStateOf(Screen.HOME) }
     BackHandler(enabled = screen == Screen.DETAILS || screen == Screen.PAIRING) {
         screen = if (screen == Screen.PAIRING) returnTo else Screen.HOME

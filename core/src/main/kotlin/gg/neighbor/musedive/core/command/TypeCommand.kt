@@ -31,6 +31,10 @@ internal class TypeCommand(
         val label = p.label()
         val x = p.number("x")
         val y = p.number("y")
+        val initialPackage = phone.activePackage()
+        val initialWindow = phone.windowId()
+        if (label == null && x == null && y == null && (p.has("index") || p.has("observation_id")))
+            return fail("missing focus target")
         if (label != null || x != null || y != null) {
             if (label == null && (x == null || y == null)) return fail("phone.type needs both x and y, or a label, to tap first")
             val tapped = actions.tap(p, focus = true)
@@ -43,6 +47,8 @@ internal class TypeCommand(
         val field = typer.focused()
             ?: return fail("no text field has focus: tap the field first (give x,y or label)", fields + ("stage" to JsonPrimitive("focus")))
 
+        if (phone.activePackage() != initialPackage || phone.windowId() != initialWindow)
+            return fail("input window changed")
         val outcome = typer.type(field, text, methods, p.flag("clear") == true)
         fields["method"] = JsonPrimitive(outcome.method?.wire ?: methods.first().wire)
         fields["length"] = JsonPrimitive(PlanChars.length(text))
@@ -57,8 +63,8 @@ internal class TypeCommand(
             return results.finish(start, before, fields, error = error)
         }
         if (p.flag("enter") == true) {
-            val current = phone.reread(field) ?: field
-            val via = phone.enter(current)
+            val current = phone.reread(field)
+            val via = current?.let { phone.enter(it) }
             fields["enter_sent"] = JsonPrimitive(via != null)
             if (via == null) {
                 fields["stage"] = JsonPrimitive("enter")

@@ -71,6 +71,26 @@ class GadgetSessionTest {
         assertEquals(GadgetSession.Outcome.Unpaired, run.await())
     }
 
+    @Test fun retransmittedLegacyInvokeDoesNotTapTwice() = runTest {
+        val vm = FakeMuseVm(backgroundScope)
+        val clock = gg.neighbor.musedive.core.command.FakeClock()
+        val phone = gg.neighbor.musedive.core.command.FakePhone(clock)
+        phone.show("Next" to (100.0 to 100.0))
+        val dispatcher = gg.neighbor.musedive.core.command.PhoneDispatcher(phone, clock)
+        val (_, run) = start(vm, dispatcher::handle)
+        vm.control.receive()
+        vm.ackRegister()
+        val msg = invoke("legacy", "phone.tap", buildJsonObject { put("label", JsonPrimitive("Next")) })
+        vm.sendControl(msg)
+        assertEquals(true, vm.control.receive().boolean("ok"))
+        vm.sendControl(msg)
+        assertEquals(true, vm.control.receive().obj("payload")!!.boolean("replayed"))
+        assertEquals(1, phone.taps.size)
+        vm.hangUp()
+        run.await()
+        Unit
+    }
+
     @Test
     fun invokesAreAnsweredWithLinkResult() = runTest {
         val vm = FakeMuseVm(backgroundScope)

@@ -46,6 +46,10 @@ object AppMatcher {
         val sorted = apps.sortedWith(compareBy({ it.label }, { it.packageName }))
         sorted.firstOrNull { ScreenText.fold(it.label) == wanted }?.let { return Result.Found(it) }
         sorted.firstOrNull { it.packageName.equals(name.trim(), ignoreCase = true) }?.let { return Result.Found(it) }
+        LocalRoute.alias(wanted)?.let { pkg ->
+            return sorted.firstOrNull { it.packageName == pkg }?.let { Result.Found(it) }
+                ?: Result.NotFound(emptyList())
+        }
         val containing = sorted.filter { ScreenText.fold(it.label).contains(wanted) }
         if (containing.size == 1) return Result.Found(containing.single())
         if (containing.size > 1) return Result.NotFound(containing.map { it.label }.distinct().take(MAX_SUGGESTIONS))

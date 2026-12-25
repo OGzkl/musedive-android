@@ -16,6 +16,7 @@ class FakeClock(var now: Long = 1_000) : Clock {
  * stamped as an accessibility event at the current virtual time.
  */
 class FakePhone(val clock: FakeClock) : PhoneActions {
+    override var speed = ActionSpeed.STABLE
     var accessibility = true
     var imeAccess = true
     var items = mutableListOf<ScreenItem>()
@@ -88,9 +89,17 @@ class FakePhone(val clock: FakeClock) : PhoneActions {
     }
 
     override fun homePackages() = setOf("com.android.launcher")
-    override suspend fun screenshot(maxSide: Int, quality: Double): Screenshot {
-        shotsAsked += maxSide to quality
-        return shooter?.invoke(maxSide, quality) ?: shot
+    var rotationValue = 0
+    var windowValue = 1
+    var captures = 0
+    override fun rotation() = rotationValue
+    override fun windowId() = windowValue
+    override suspend fun screenshot(request: ShotRequest): Screenshot {
+        captures++
+        return request.fit { side, quality ->
+            shotsAsked += side to quality
+            shooter?.invoke(side, quality) ?: shot
+        }
     }
     override suspend fun focusedField() = field
     override suspend fun reread(field: TextField) = this.field

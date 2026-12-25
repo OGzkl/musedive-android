@@ -18,8 +18,14 @@ import gg.neighbor.musedive.talk.TalkTrigger
  * accessibility button; reading and acting happen in [AccessibilityPhone] when a Muse command asks for it.
  */
 class PilotAccessibilityService : AccessibilityService() {
+    @Volatile var touchEpoch = 0L
+        private set
+    @Volatile var inputEpoch = 0L
+        private set
     val cursor = MuseCursor(this)
+    internal val edgeLight by lazy { EdgeLight(this) }
     private var companionFace: MuseCompanion? = null
+    internal val changes = kotlinx.coroutines.flow.MutableStateFlow(0L)
     @Volatile var lastEventMs: Long = 0
         private set
 
@@ -33,6 +39,7 @@ class PilotAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         PaymentStop.dismiss(this)
         current = this
+        connected.value = true
         companionFace?.stop()
         companionFace = MuseCompanion(this).also { it.start() }
         lastEventMs = SystemClock.uptimeMillis()
@@ -49,7 +56,11 @@ class PilotAccessibilityService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) touchEpoch++
+        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
+            event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) inputEpoch++
         lastEventMs = SystemClock.uptimeMillis()
+        if (event != null && event.packageName?.toString() != packageName) changes.value = lastEventMs
         if (current !== this || event == null || !PaymentStop.matches(event.eventType, event.packageName)) return
         // Preserve shouldRun so the owner can restart the link by re-enabling accessibility.
         disableSelf()
@@ -58,7 +69,10 @@ class PilotAccessibilityService : AccessibilityService() {
         runCatching { PaymentStop.remind(this) }
     }
 
-    override fun onInterrupt() = cursor.clear()
+    override fun onInterrupt() {
+        edgeLight.clear()
+        cursor.clear()
+    }
 
     override fun onUnbind(intent: Intent?): Boolean {
         clear()
@@ -71,14 +85,19 @@ class PilotAccessibilityService : AccessibilityService() {
     }
 
     private fun clear() {
+        edgeLight.clear()
         companionFace?.stop()
         companionFace = null
         cursor.clear()
         runCatching { accessibilityButtonController.unregisterAccessibilityButtonCallback(buttonCallback) }
-        if (current === this) current = null
+        if (current === this) {
+            current = null
+            connected.value = false
+        }
     }
 
     companion object {
+        internal val connected = kotlinx.coroutines.flow.MutableStateFlow(false)
         /** The connected service, or null while the owner has it turned off. */
         @Volatile var current: PilotAccessibilityService? = null
             private set

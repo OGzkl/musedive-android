@@ -69,10 +69,10 @@ class SetupShots {
 
     @Test fun windowsPairingWalkthrough() {
         compose.shoot("pair_options") { PairingScreen {} }
-        compose.onNodeWithText("Windows").performClick()
+        compose.onNodeWithText("Muse Pair · Windows").performClick()
         compose.onNodeWithText("muse-pair-windows", substring = true).assertExists()
         compose.onNodeWithText("Next").performClick()
-        compose.onNodeWithText("Get an SDK token", substring = true).assertExists()
+        compose.onNodeWithText("Enter your SDK token", substring = true).assertExists()
         compose.onNodeWithText("Next").performClick()
         compose.onNodeWithText("Scan QR code").assertIsDisplayed()
     }
@@ -80,7 +80,7 @@ class SetupShots {
     @Config(qualifiers = "+ja")
     @Test fun macPairingWalkthrough() {
         compose.shoot("pair_options_ja") { PairingScreen {} }
-        compose.onNodeWithText("Mac").performClick()
+        compose.onNodeWithText("Muse Pair · Mac").performClick()
         compose.onNodeWithText("museearth.ai/download/muse-pair", substring = true).assertExists()
         compose.onNodeWithText("次へ").performClick()
         compose.onNodeWithText("次へ").performClick()
@@ -89,20 +89,21 @@ class SetupShots {
 
     @Test fun pairing() = compose.shoot("pairing") { PairingScreen {} }
 
-    @Test fun noMacHelp() = checkHelp("No Mac? Advanced setup", "Revoke")
+    @Test fun noMacHelp() = checkHelp("SSH and ADB Advanced setup", "Revoke")
 
     @Config(qualifiers = "+ja")
-    @Test fun noMacHelpJa() = checkHelp("Mac がない場合（上級者向け）", "解除")
+    @Test fun noMacHelpJa() = checkHelp("SSH と ADB（上級者向け）", "解除")
 
     private fun checkHelp(label: String, cleanup: String) {
         compose.shoot("pairing_" + cleanup) { PairingScreen {} }
         val help = compose.onNodeWithText(label)
-        val details = compose.onNodeWithText("SSH", substring = true)
+        val details = compose.onNodeWithText(cleanup, substring = true)
         details.assertDoesNotExist()
         help.assertIsDisplayed().performClick()
         details.assertIsDisplayed()
-        compose.onNodeWithText("ADB", substring = true).assertExists()
-        compose.onNodeWithText(cleanup, substring = true).assertExists()
+        compose.onNode(androidx.compose.ui.test.hasText(cleanup, substring = true) and
+            androidx.compose.ui.test.hasText("ADB", substring = true) and
+            androidx.compose.ui.test.hasText("SSH", substring = true)).assertExists()
         help.performClick()
         details.assertDoesNotExist()
     }

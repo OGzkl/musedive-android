@@ -6,14 +6,15 @@ plugins {
 android {
     namespace = "gg.neighbor.musedive"
     compileSdk = 36
+    buildToolsVersion = "36.1.0"
 
     defaultConfig {
-        applicationId = "gg.neighbor.musedive"
+        applicationId = "gg.neighbor.musedive.cn"
         // 26: notification channels, startForegroundService and continued gestures (DESIGN.md "SDK levels").
         minSdk = 26
         targetSdk = 36
-        versionCode = 102
-        versionName = "0.1.2"
+        versionCode = 142
+        versionName = "0.1.2-cn.12.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -48,6 +49,9 @@ android {
 
 dependencies {
     implementation(project(":core"))
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("net.java.dev.jna:jna:5.18.1@aar")
+    implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation(project(":avatar"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

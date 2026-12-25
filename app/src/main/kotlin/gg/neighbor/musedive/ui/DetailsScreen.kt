@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import gg.neighbor.musedive.AppStatus
+import gg.neighbor.musedive.core.command.ActionSpeed
 import gg.neighbor.musedive.BuildConfig
 import gg.neighbor.musedive.R
 import gg.neighbor.musedive.a11y.AppLauncher
@@ -51,8 +52,10 @@ import gg.neighbor.musedive.ui.theme.StatusRow
 fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onSetup: () -> Unit) {
     val context = LocalContext.current
     val app = context.museDive
+    val portraitState by app.pairing.portrait.status.collectAsState()
     val link by app.status.link.collectAsState()
     val trace by app.status.trace.entries.collectAsState()
+    val speed by app.prefs.actionSpeed.collectAsState()
     val heard by app.status.heard.collectAsState()
     val reply by app.status.reply.collectAsState()
     val hasTurn = heard.isNotBlank() || reply.isNotBlank()
@@ -88,6 +91,11 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                     (link as? AppStatus.Link.Retrying)?.let {
                         Text(stringResource(R.string.link_retrying_reason, it.reason), style = MuseType.note)
                     }
+                    if (link == AppStatus.Link.Ready && !policy.paused) {
+                        Text(stringResource(portraitState), style = MuseType.note)
+                        Key(stringResource(R.string.face_refresh), { app.pairing.portrait.refresh.trySend(Unit) },
+                            enabled = portraitState != R.string.face_pending)
+                    }
                     Toggle(stringResource(R.string.home_running), running) { on ->
                         when {
                             !on -> MuseLinkService.quit(context)
@@ -96,6 +104,21 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                         }
                     }
                     Toggle(stringResource(R.string.home_pause), policy.paused, app.prefs::setPaused)
+                }
+                SectionHeading("", stringResource(R.string.speed_title))
+                Module {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        for ((mode, label) in listOf(ActionSpeed.STABLE to R.string.speed_stable,
+                            ActionSpeed.BALANCED to R.string.speed_balanced, ActionSpeed.FAST to R.string.speed_fast)) {
+                            Key(stringResource(label), { app.prefs.setSpeed(mode) }, Modifier.weight(1f),
+                                fill = if (mode == speed) Signal.hero else null)
+                        }
+                    }
+                    Text(stringResource(when (speed) {
+                        ActionSpeed.STABLE -> R.string.speed_slow_hint
+                        ActionSpeed.BALANCED -> R.string.speed_default_hint
+                        ActionSpeed.FAST -> R.string.speed_fast_hint
+                    }), style = MuseType.note)
                 }
                 SectionHeading("03", stringResource(R.string.details_setup))
                 Module {
@@ -117,13 +140,31 @@ fun DetailsScreen(setup: SetupState, onBack: () -> Unit, onPair: () -> Unit, onS
                 }
                 SectionHeading(if (hasTurn) "05" else "04", stringResource(R.string.details_commands))
                 if (trace.isEmpty()) Text(stringResource(R.string.details_no_commands), style = MuseType.note)
+                else Text(stringResource(R.string.speed_trace), style = MuseType.small)
             }
             items(trace) { entry ->
+                val previous = trace.filter { it.atMs < entry.atMs }.maxByOrNull { it.atMs }
+                val gap = previous?.let { entry.atMs - it.atMs - it.durationMs }
                 Text(
                     stringResource(R.string.details_command_line, entry.command, entry.code, entry.durationMs),
                     style = MuseType.mono,
                     color = if (entry.ok) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.error,
                 )
+                val other = (entry.durationMs - entry.queueMs - entry.readMs - entry.imageMs - entry.uploadMs).coerceAtLeast(0)
+                if (entry.source.isNotEmpty()) Text(buildString {
+                    append(entry.source)
+                    if (entry.reused) append(" · 复用")
+                    append(" · 观察 ${entry.observations} 次 · 接管 ${entry.handoffs} 次")
+                    if (entry.recognitionMs > 0) append(" · 另计转写 ${entry.recognitionMs} 毫秒")
+                }, style = MuseType.small)
+                Text(stringResource(R.string.timing_parts, entry.queueMs, entry.readMs, entry.imageMs,
+                    entry.uploadMs, other), style = MuseType.small)
+                if (entry.imageBytes > 0) Text(stringResource(R.string.image_stats, entry.captures,
+                    entry.encodes, entry.imageBytes), style = MuseType.note)
+                if (entry.steps.isNotEmpty()) Text(stringResource(R.string.timing_steps,
+                    entry.steps.joinToString(" / ")), style = MuseType.small)
+                if (gap != null && gap >= 0) Text(stringResource(R.string.speed_gap, gap),
+                    style = MuseType.small, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             item {
                 SectionHeading(if (hasTurn) "06" else "05", stringResource(R.string.details_blocked))

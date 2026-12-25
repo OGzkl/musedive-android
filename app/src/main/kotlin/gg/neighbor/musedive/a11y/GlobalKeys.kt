@@ -32,7 +32,7 @@ object GlobalKeys {
 
     /** Returns how the key went out, or null when it cannot be pressed here. */
     fun press(service: AccessibilityService, entry: TextEntry, action: KeyAction, field: TextField?): String? {
-        val node = field?.ref as? AccessibilityNodeInfo
+        val node = field?.let { entry.current(it) ?: return null }
         return when (action) {
             is KeyAction.Global -> id(action.action)?.takeIf(service::performGlobalAction)?.let { "global_action" }
             KeyAction.Enter -> field?.let(entry::enter)

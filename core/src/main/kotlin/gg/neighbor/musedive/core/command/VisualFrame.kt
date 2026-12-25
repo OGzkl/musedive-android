@@ -1,0 +1,83 @@
+package gg.neighbor.musedive.core.command
+
+import java.util.UUID
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+
+/** All encoding passes must use the same captured bitmap. */
+class ShotRequest(val quality: Double, val budget: Int, val vision: VisionRequest? = null, val valid: () -> Boolean) {
+    fun fit(captures: Int = 1, encode: (Int, Double) -> Screenshot): Screenshot {
+        val levels = listOf(quality, minOf(quality, .50), minOf(quality, .35)).distinct()
+        val passes = levels.map { ScreenCommands.CAPTURE_SIDE to it } + (512 to levels.last())
+        for ((index, pass) in passes.withIndex()) {
+            if (!valid()) return Screenshot.Unavailable("screen_changed")
+            val image = encode(pass.first, pass.second)
+            if (image !is Screenshot.Jpeg) return image
+            if (image.bytes.size <= budget)
+                return Screenshot.Jpeg(image.bytes, image.width, image.height, index + 1, captures)
+        }
+        return Screenshot.Unavailable("exceeded_256kb_budget")
+    }
+}
+
+/** Published JPEG coordinates refer to the full upright display as observed at capture time. */
+internal class VisualFrame(private val phone: PhoneActions, private val clock: Clock,
+    private val gate: CommandGate, private val owner: () -> OwnerPolicy) {
+    data class State(val pkg: String, val window: Int, val rotation: Int, val width: Double, val height: Double,
+        val tree: Int, val keyboard: Boolean, val visible: Set<String>, val generation: Long, val event: Long)
+    private data class Frame(val id: String, val state: State, val at: Long, val width: Int, val height: Int)
+    private var current: Frame? = null
+
+    private data class Observation(val id: String, val state: State, val at: Long, val items: List<ScreenItem>)
+    private var observation: Observation? = null
+    fun observe(snap: ScreenSnapshot): String? {
+        val state = state(snap) ?: return null
+        val id = UUID.randomUUID().toString()
+        observation = Observation(id, state, clock.nowMs(), snap.items.map { it.copy(ref = null) })
+        return id
+    }
+    fun claim(id: String?, snap: ScreenSnapshot): Boolean {
+        val old = observation ?: return false
+        clear()
+        return id == old.id && clock.nowMs() - old.at in 0L..10_000L &&
+            state(snap) == old.state && snap.items.map { it.copy(ref = null) } == old.items
+    }
+    fun clear() { current = null; observation = null }
+    fun stillCurrent(snap: ScreenSnapshot?) = snap != null && current != null && current?.state == state(snap)
+
+    fun state(s: ScreenSnapshot): State? {
+        val pkg = s.packageName ?: return null
+        if (s.incomplete || s.protectedContent || ScreenItems.protected(s.items) || s.width <= 0 || s.height <= 0) return null
+        val state = State(pkg, phone.windowId(), phone.rotation(), s.width, s.height, TreeSignature.of(s),
+            s.keyboardVisible, s.visiblePackages.toSet(), gate.generation, phone.lastEventMs())
+        return state.takeIf { valid(it) }
+    }
+
+    fun valid(s: State): Boolean {
+        val policy = owner()
+        return !policy.paused && phone.readiness().accessibility && s.generation == gate.generation &&
+            s.pkg !in policy.blockedPackages && s.pkg == phone.activePackage() &&
+            s.window >= 0 && s.window == phone.windowId() && s.rotation in 0..3 && s.rotation == phone.rotation() &&
+            s.event == phone.lastEventMs() && !policy.blocksAny(s.visible) && phone.visiblePackages() == s.visible
+    }
+
+    fun publish(s: State, at: Long, shot: Screenshot.Frame, out: MutableMap<String, JsonElement>) {
+        val frame = Frame(UUID.randomUUID().toString(), s, at, shot.width, shot.height)
+        current = frame
+        out["frame_id"] = JsonPrimitive(frame.id)
+        out["image_width"] = JsonPrimitive(frame.width)
+        out["image_height"] = JsonPrimitive(frame.height)
+        out["rotation_quarters"] = JsonPrimitive(s.rotation)
+    }
+
+    fun consume(p: Params, snap: ScreenSnapshot): Point? {
+        val f = current ?: return null
+        if (f.id != p.string("frame_id")) return null
+        clear()
+        if (clock.nowMs() - f.at !in 0L..10_000L || state(snap) != f.state) return null
+        val x = p.number("image_x") ?: return null
+        val y = p.number("image_y") ?: return null
+        if (!x.isFinite() || !y.isFinite() || x < 0 || y < 0 || x >= f.width || y >= f.height) return null
+        return Point(x * snap.width / f.width, y * snap.height / f.height)
+    }
+}

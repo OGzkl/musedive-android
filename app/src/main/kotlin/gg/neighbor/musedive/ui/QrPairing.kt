@@ -48,11 +48,13 @@ fun PairingScreen(onBack: () -> Unit) {
     PageColumn {
         PageTop(stringResource(R.string.pair_title), ::back)
         if (platform.isEmpty()) {
-            Text(stringResource(R.string.qr_choose))
+            SectionHeading("01", stringResource(R.string.setup_pair_action))
+            Text(stringResource(R.string.step_pair_body), style = MuseType.note)
+            PairKey(stringResource(R.string.qr_other), { platform = "manual" }, fill = Signal.hero)
+            SectionHeading("02", stringResource(R.string.qr_choose))
             for (name in listOf("Mac", "Windows")) {
-                PairKey(name, { platform = name }, fill = Signal.hero)
+                PairKey("Muse Pair · $name", { platform = name })
             }
-            PairKey(stringResource(R.string.qr_other), { platform = "manual" })
             PairKey(stringResource(R.string.no_mac_title), { expanded = !expanded })
             if (expanded) Text(stringResource(R.string.no_mac_body), Modifier.padding(top = Space.l))
             return@PageColumn

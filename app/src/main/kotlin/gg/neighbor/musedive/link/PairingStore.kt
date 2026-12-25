@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * The file holds only the ciphertext; backups exclude it (data_extraction_rules.xml).
  */
 class PairingStore(context: Context) {
+    internal val portrait = PortraitStore(context)
     private val prefs = context.getSharedPreferences("pairing", Context.MODE_PRIVATE)
     private val _paired = MutableStateFlow(prefs.contains(BLOB))
     val paired: StateFlow<Boolean> = _paired.asStateFlow()
@@ -82,6 +83,7 @@ class PairingStore(context: Context) {
 
     @Synchronized
     fun clear() {
+        portrait.clear()
         prefs.edit().remove(BLOB).commit()
         _paired.value = false
     }

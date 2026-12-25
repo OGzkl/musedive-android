@@ -61,14 +61,8 @@ fun Module(modifier: Modifier = Modifier, content: @Composable ColumnScope.() ->
 /** A group's heading: a fixed lowercase code ("01  language") and its title in the reader's language. */
 @Composable
 fun SectionHeading(code: String, title: String, modifier: Modifier = Modifier) {
-    val ink2 = LocalPalette.current.ink2
-    Row(modifier.padding(top = Space.xl, bottom = Space.s, start = Space.xs).semantics { heading() }) {
-        if (code.isNotBlank()) {
-            Text(code, style = MuseType.mono, color = ink2)
-            Spacer(Modifier.width(Space.m))
-        }
-        Text(title, style = MuseType.mono, color = ink2)
-    }
+    Text(title, modifier.padding(top = Space.xl, bottom = Space.s, start = Space.xs)
+        .semantics { heading() }, style = MuseType.headline, color = LocalPalette.current.ink)
 }
 
 /** "01" on a dark tab, numbering setup steps. */

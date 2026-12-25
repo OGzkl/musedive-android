@@ -10,6 +10,7 @@ import kotlinx.serialization.json.doubleOrNull
 
 /** Reading tool parameters as the iPhone does: numbers must be JSON numbers, flags JSON booleans. */
 class Params(private val raw: JsonObject) {
+    fun has(key: String) = key in raw
     fun string(key: String): String? = (raw[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
 
     fun number(key: String): Double? = (raw[key] as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull

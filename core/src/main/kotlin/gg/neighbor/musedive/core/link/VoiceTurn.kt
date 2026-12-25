@@ -14,6 +14,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import java.util.UUID
 import kotlinx.coroutines.delay
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * A spoken turn over the gadget's own session (MuseVoice.kt has the formats): the reply subscription opens first,
@@ -26,6 +28,7 @@ class VoiceTurn(
     private val onReply: (String) -> Unit,
     private val nowMs: () -> Long = { System.nanoTime() / 1_000_000 },
     private val newRequestId: () -> String = { "musedive-" + UUID.randomUUID() },
+    private val onAccepted: () -> Unit = {},
 ) {
     sealed class Outcome {
         data class Replied(val count: Int) : Outcome()
@@ -70,7 +73,21 @@ class VoiceTurn(
         return Subscription(id, status)
     }
 
-    suspend fun run(chat: UUID, nodeId: String, pcm: ShortArray): Outcome {
+    suspend fun run(chat: UUID, nodeId: String, pcm: ShortArray): Outcome =
+        exchange(chat, MuseVoiceNote.body(chat, nodeId, pcm))
+
+    suspend fun runText(chat: UUID, nodeId: String, text: String): Outcome {
+        require(text.isNotBlank())
+        val body = buildJsonObject {
+            put("session_id", chat.toString())
+            put("device_id", nodeId)
+            put("message", text)
+            put("output_modality", "text")
+        }
+        return exchange(chat, body.toString().encodeToByteArray())
+    }
+
+    private suspend fun exchange(chat: UUID, body: ByteArray): Outcome {
         require(chat.version() == 4 && chat.variant() == 2)
         var subscription = subscribe(chat) ?: return Outcome.Failed(Failure.SUBSCRIBE)
         try {
@@ -78,11 +95,11 @@ class VoiceTurn(
             val fresh = status == 404
             if (!fresh && !subscribed) return Outcome.Failed(Failure.SUBSCRIBE, status)
             if (!fresh && status !in 200..299) return Outcome.Failed(Failure.SUBSCRIBE, status)
-            val body = MuseVoiceNote.body(chat, nodeId, pcm)
             val reply = session.request("POST", "/chat/stream", body, headers = headers("application/json"), timeoutMs = ACK_TIMEOUT_MS)
                 ?: return Outcome.Failed(Failure.NO_ANSWER)
             val ack = MuseChatAck.parse(reply.body, chat)
             if (reply.status !in 200..299 || ack == null) return Outcome.Failed(Failure.REFUSED, reply.status)
+            onAccepted()
             // Muse creates an unknown side chat on the first note. Retry only the subscription.
             if (fresh) {
                 session.closeStream(subscription.id, "new side chat")

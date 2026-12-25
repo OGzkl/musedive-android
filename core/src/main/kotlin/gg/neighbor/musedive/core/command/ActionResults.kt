@@ -30,7 +30,13 @@ internal class ActionResults(
     private val owner: () -> OwnerPolicy,
 ) {
     /** The screen as Muse may see it: nothing of an app the owner blocked. */
-    suspend fun readable(): ScreenSnapshot? = phone.snapshot()?.let(owner()::readable)
+    suspend fun readable(): ScreenSnapshot? = phone.snapshot()?.let(owner()::readable)?.let { snap ->
+        if (snap.protectedContent || ScreenItems.protected(snap.items))
+            snap.copy(items = snap.items.filter { it.password }.map {
+                it.copy(text = ScreenItems.PASSWORD_TEXT, resourceId = null)
+            }, protectedContent = true)
+        else snap
+    }
 
     suspend fun signature(): Int? = readable()?.let(TreeSignature::of)
 
@@ -50,7 +56,9 @@ internal class ActionResults(
         }
         val snap = readable()
         val payload = LinkedHashMap(fields)
-        payload["texts"] = ScreenItems.toJson(snap?.items.orEmpty())
+        val texts = ScreenItems.toJson(snap?.items.orEmpty(), height = snap?.height ?: 0.0)
+        payload["texts"] = texts
+        if (snap != null && (snap.incomplete || texts.size < snap.items.size)) payload["truncated"] = JsonPrimitive(true)
         payload["settled"] = JsonPrimitive(settled)
         if (before != null && snap != null) payload["screen_changed"] = JsonPrimitive(TreeSignature.of(snap) != before)
         if (snap?.keyboardVisible == true) payload["keyboard_visible"] = JsonPrimitive(true)

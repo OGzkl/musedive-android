@@ -19,24 +19,66 @@ internal class ActionCommands(
     private val clock: Clock,
     private val results: ActionResults,
     private val owner: () -> OwnerPolicy,
+    private val frames: VisualFrame,
 ) {
     /** With [focus], only taps and waits for quiet: `phone.type` reads the field next. */
     suspend fun tap(p: Params, focus: Boolean = false): JsonObject {
         val snap = results.readable() ?: return fail("could not read screen for label")
+        if (snap.incomplete || snap.protectedContent) return fail("incomplete or protected screen")
+        val filtered = TargetFilter.used(p)
+        if (!TargetFilter.valid(p) || (filtered && listOf("x", "y", "frame_id", "image_x", "image_y").any(p::has)))
+            return fail("invalid target filter")
+        if (p.has("label") && p.label() == null) return fail("invalid label")
+        val window = phone.windowId()
+        val event = phone.lastEventMs()
+        val rotation = phone.rotation()
+        val bound = p.has("observation_id")
+        if (bound && !frames.claim(p.string("observation_id"), snap)) return fail("stale observation")
+        if (p.has("index") && (!bound || (!filtered && p.label() == null) || p.has("resource_id")))
+            return fail("index requires a selector and observation_id")
+        if ((p.has("x") || p.has("y")) && p.has("label") && !p.has("resource_id"))
+            return fail("ambiguous tap")
         var target: ScreenItem? = null
-        val raw: Point = p.label()?.let { label ->
-            val found = ScreenText.matches(snap.items, label)
-            val index = (p.int("index") ?: 0).coerceAtLeast(0)
-            val hit = found.getOrNull(index) ?: return fail("label not found on screen: $label")
+        val id = p.string("resource_id")
+        if (p.has("resource_id") && id.isNullOrBlank()) return fail("invalid resource")
+        val visual = p.has("frame_id") || p.has("image_x") || p.has("image_y")
+        val raw: Point = if (visual) {
+            if (focus || listOf("x", "y", "label", "resource_id").any(p::has)) return fail("ambiguous visual tap")
+            frames.consume(p, snap) ?: return fail("stale or invalid frame; observe again")
+        } else if (id != null) {
+            val matches = snap.items.filter {
+                !it.password && it.app != null && it.app == snap.packageName && it.resourceId == id &&
+                    TargetFilter.matches(it, p, snap.height) &&
+                    (p.label() == null || it.text == p.label())
+            }
+            if (matches.size > 1) return TargetFilter.ambiguous(matches, snap, frames)
+            val hit = matches.singleOrNull() ?: return fail("missing or ambiguous resource")
+            if (phone.activePackage() != hit.app || owner().paused || owner().blocksAny(phone.visiblePackages()))
+                return fail(BLOCKED)
             target = hit
             Point(hit.centerX, hit.centerY)
-        } ?: run {
+        } else if (filtered || p.label() != null) {
+            val candidates = snap.items.filter { !it.password && TargetFilter.matches(it, p, snap.height) }
+            val found = p.label()?.let { ScreenText.exactMatches(candidates, listOf(it)) } ?: candidates
+            if (found.isEmpty()) return fail("label not found on screen")
+            if (found.size > 1 && !p.has("index")) return TargetFilter.ambiguous(found, snap, frames)
+            val index = if (p.has("index")) p.int("index")?.takeIf { it.toDouble() == p.number("index") }
+                ?: return fail("invalid index") else 0
+            val hit = found.getOrNull(index) ?: return fail("invalid index")
+            target = hit
+            Point(hit.centerX, hit.centerY)
+        } else {
             val x = p.number("x")
             val y = p.number("y")
             if (x == null || y == null) return fail("phone.tap requires x and y, or label")
+            if (!bound) return fail("dp coordinates require observation_id")
             Point(x, y)
         }
-        val goal = SwipeGeometry.clamp(raw, snap.width, snap.height)
+        if (!raw.x.isFinite() || !raw.y.isFinite()) return fail("invalid coordinates")
+        if (raw.x < 0 || raw.y < 0 || raw.x >= snap.width || raw.y >= snap.height) return fail("outside display")
+        val goal = raw
+        if (target != null && (!target.enabled || (target.windowId != null && target.windowId != window) ||
+                (target.app != null && target.app != snap.packageName))) return fail("inactive target")
         val longMs = p.int("long_press_ms")
         val kind = when {
             longMs != null && longMs >= 100 -> TapKind.Long(longMs.coerceAtMost(2000))
@@ -46,6 +88,9 @@ internal class ActionCommands(
         val fixedMs = p.number("wait_s")?.coerceIn(0.1, 5.0)?.let { (it * 1000).toLong() }
         val before = TreeSignature.of(snap)
         val start = clock.nowMs()
+        if (window < 0 || window != phone.windowId() || event != phone.lastEventMs() ||
+            rotation != phone.rotation() || snap.packageName != phone.activePackage() ||
+            owner().paused || owner().blocksAny(phone.visiblePackages())) return fail("screen changed before tap")
         val via = phone.tap(goal.x, goal.y, kind, target) ?: return fail("tap failed: the touch could not be delivered")
         val fields = mapOf(
             "tapped_x" to JsonPrimitive(goal.x.roundToInt()),

@@ -11,6 +11,7 @@ import gg.neighbor.musedive.core.command.PhoneActions
 import gg.neighbor.musedive.core.command.ScreenSnapshot
 import gg.neighbor.musedive.core.command.ScreenText
 import gg.neighbor.musedive.core.command.Settle
+import gg.neighbor.musedive.core.command.ActionSpeed
 import gg.neighbor.musedive.core.command.SwipeGeometry
 import gg.neighbor.musedive.core.command.TapKind
 import gg.neighbor.musedive.core.command.TextTyper
@@ -31,6 +32,7 @@ class PlanExecutor(
     private val owner: () -> OwnerPolicy = { OwnerPolicy() },
     private val typer: TextTyper = TextTyper(phone, clock),
     private val tuning: Tuning = Tuning(),
+    private val onCompleted: (Int, Int?) -> Unit = { _, _ -> },
 ) {
     data class Tuning(
         /** How long a page may take to show a label a TAP names. */
@@ -49,36 +51,43 @@ class PlanExecutor(
     /** The screen before the last unconfirmed action; a SEE must find the label on a screen that differs from it. */
     private var baseline: Int? = null
     private var unchecked = false
+    private val visited = mutableSetOf<Triple<Int, Int, Int>>()
 
     fun cancel() {
         cancelled = true
     }
 
-    suspend fun run(plan: PilotPlan, deadlineMs: Long): RunReport {
+    suspend fun run(plan: PilotPlan, deadlineMs: Long, startAt: Int = 0, resumeBaseline: Int? = null): RunReport {
         this.deadlineMs = deadlineMs
+        visited.clear()
+        baseline = resumeBaseline
+        unchecked = false
         val done = mutableListOf<RunReport.StepResult>()
         plan.steps.forEachIndexed { index, step ->
+            if (index < startAt) return@forEachIndexed
             val started = clock.nowMs()
             val reason = try {
                 check()
-                perform(step)
+                perform(step, plan.steps.getOrNull(index + 1))
                 Reason.OK
             } catch (stop: Stop) {
                 stop.reason
             }
             done += RunReport.StepResult(index, reason, clock.nowMs() - started)
             if (reason != Reason.OK) return RunReport(RunReport.Outcome.NOT_VERIFIED, reason, index, done)
+            onCompleted(index + 1, baseline)
         }
         if (unchecked) return RunReport(RunReport.Outcome.NOT_VERIFIED, Reason.NOTHING_CHECKED, null, done)
         return RunReport(RunReport.Outcome.VERIFIED, Reason.OK, null, done)
     }
 
-    private suspend fun perform(step: Step) {
+    private suspend fun perform(step: Step, next: Step?) {
         when (step) {
             Step.Home -> home()
             is Step.Open -> open(step.names)
-            is Step.Tap -> tap(step.labels)
+            is Step.Tap -> tap(step.labels, next as? Step.See)
             is Step.See -> see(step.labels)
+            is Step.Ensure -> ensurePage(step)
             Step.Back -> stroke { phone.global(GlobalAction.BACK) }
             is Step.Scroll -> stroke { scroll(step.direction) }
             is Step.Wait -> clock.sleep(minOf((step.seconds * 1000).toLong(), remaining()))
@@ -111,16 +120,87 @@ class PlanExecutor(
         confirmed()
     }
 
-    private suspend fun tap(labels: List<String>) {
+    /** Navigation only. A goal that was already present never triggers another tap. */
+    private suspend fun ensurePage(step: Step.Ensure) {
+        if (unchecked) throw Stop(Reason.NOTHING_CHECKED)
+        val pkg = phone.activePackage() ?: throw Stop(Reason.APP_NOT_OPENED)
+        val goal = listOf(step.goal)
+        val controls = listOf(step.control)
+        fun matches(s: ScreenSnapshot, labels: List<String>): List<gg.neighbor.musedive.core.command.ScreenItem> {
+            if (s.packageName != pkg || phone.activePackage() != pkg || s.items.any { it.password })
+                throw Stop(Reason.POLICY)
+            return ScreenText.exactMatches(s.items, labels).filter {
+                !it.editable && (it.app == null || it.app == pkg)
+            }.distinctBy { it.centerX to it.centerY }
+        }
+        val window = phone.windowId()
+        val shown = waitFor(tuning.loadMs) {
+            matches(it, goal).isNotEmpty() || matches(it, controls).isNotEmpty()
+        } ?: throw Stop(Reason.LABEL_NOT_FOUND)
+        if (matches(shown, goal).isEmpty()) {
+            val hit = matches(shown, controls).singleOrNull() ?: throw Stop(Reason.LABEL_AMBIGUOUS)
+            check()
+            val fresh = snapshot() ?: throw Stop(Reason.LABEL_NOT_FOUND)
+            if (matches(fresh, goal).isEmpty()) {
+                val target = matches(fresh, controls).singleOrNull() ?: throw Stop(Reason.LABEL_AMBIGUOUS)
+                if (phone.windowId() != window || hit.copy(ref = null) != target.copy(ref = null))
+                    throw Stop(Reason.NO_EFFECT)
+                val key = Triple(TreeSignature.of(fresh), target.centerX.toInt(), target.centerY.toInt())
+                if (!visited.add(key)) throw Stop(Reason.NO_EFFECT)
+                check()
+                phone.tap(target.centerX, target.centerY, TapKind.Single, target) ?: throw Stop(Reason.INPUT_FAILED)
+            }
+        }
+        var lastWindow: Int? = null
+        waitFor(tuning.seeMs) { snap ->
+            val id = phone.windowId()
+            val present = matches(snap, goal).size == 1 && id >= 0
+            val stable = present && lastWindow == id
+            lastWindow = if (present) id else null
+            stable
+        } ?: throw Stop(Reason.NOT_SEEN)
+        confirmed()
+    }
+
+    private suspend fun tap(labels: List<String>, expected: Step.See?) {
         var found = emptyList<gg.neighbor.musedive.core.command.ScreenItem>()
         val shown = waitFor(tuning.loadMs) { snap -> ScreenText.exactMatches(snap.items, labels).also { found = it }.isNotEmpty() }
             ?: throw Stop(Reason.LABEL_NOT_FOUND)
+        val window = phone.windowId()
         val spots = found.map { it.centerX.toInt() to it.centerY.toInt() }.distinct()
         if (spots.size > 1) throw Stop(Reason.LABEL_AMBIGUOUS)
-        val target = found.first()
-        baseline = TreeSignature.of(shown)
+        // A transient empty tree during a redraw is safe to read again. Never replay input.
+        val fresh = waitFor(minOf(600L, tuning.loadMs)) {
+            if (it.packageName != shown.packageName) throw Stop(Reason.POLICY)
+            ScreenText.exactMatches(it.items, labels).isNotEmpty()
+        } ?: throw Stop(Reason.LABEL_NOT_FOUND)
+        if (fresh.packageName != shown.packageName) throw Stop(Reason.POLICY)
+        val candidates = ScreenText.exactMatches(fresh.items, labels).distinctBy { it.centerX to it.centerY }
+        if (candidates.size > 1) throw Stop(Reason.LABEL_AMBIGUOUS)
+        val target = candidates.singleOrNull() ?: throw Stop(Reason.LABEL_NOT_FOUND)
+        if (target.password || !target.enabled || window != phone.windowId() ||
+            (target.windowId != null && target.windowId != window) ||
+            (target.app != null && target.app != fresh.packageName)) throw Stop(Reason.POLICY)
+        val signature = TreeSignature.of(fresh)
+        if (!visited.add(Triple(signature, target.centerX.toInt(), target.centerY.toInt()))) throw Stop(Reason.NO_EFFECT)
+        baseline = signature
+        check()
         val start = clock.nowMs()
         phone.tap(target.centerX, target.centerY, TapKind.Single, target) ?: throw Stop(Reason.INPUT_FAILED)
+        // A changed tree with the expected label can precede the accessibility event.
+        // Still execute SEE independently after the quiet interval.
+        if (expected != null && phone.speed != ActionSpeed.STABLE) {
+            check()
+            val observed = snapshot()
+            if (observed != null && TreeSignature.of(observed) != baseline &&
+                ScreenText.exactMatches(observed.items, expected.labels).isNotEmpty()) {
+                clock.sleep(minOf(phone.speed.quietMs, remaining()))
+                check()
+                Settle.waitForQuiet(phone, clock, start, verified = true)
+                unchecked = true
+                return
+            }
+        }
         Settle.waitForQuiet(phone, clock, start)
         unchecked = true
     }
@@ -183,9 +263,15 @@ class PlanExecutor(
         val until = clock.nowMs() + minOf(ms, remaining())
         while (true) {
             check()
+            val priorEvent = phone.lastEventMs()
             snapshot()?.takeIf(test)?.let { return it }
             if (clock.nowMs() >= until) return null
-            clock.sleep(tuning.pollMs)
+            val interval = when (phone.speed) {
+                ActionSpeed.STABLE -> tuning.pollMs
+                ActionSpeed.BALANCED -> minOf(tuning.pollMs, 100L)
+                ActionSpeed.FAST -> minOf(tuning.pollMs, 75L)
+            }
+            phone.awaitChange(clock, priorEvent, minOf(interval, (until - clock.nowMs()).coerceAtLeast(1)))
         }
     }
 
@@ -198,7 +284,10 @@ class PlanExecutor(
     }
 
     /** The screen, unless the owner paused or a blocked app shows on it: then the plan stops before reading it. */
-    private suspend fun snapshot(): ScreenSnapshot? = phone.snapshot()?.also { allowed(it.visiblePackages) }
+    private suspend fun snapshot(): ScreenSnapshot? = phone.snapshot()?.also {
+        allowed(it.visiblePackages)
+        if (it.incomplete || it.protectedContent) throw Stop(Reason.POLICY)
+    }
 
     private fun allowed(visible: Set<String>) {
         val policy = owner()

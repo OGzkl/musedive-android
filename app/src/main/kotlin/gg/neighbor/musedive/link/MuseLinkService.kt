@@ -55,6 +55,8 @@ class MuseLinkService : Service() {
     lateinit var talk: TalkController
         private set
     @Volatile private var connection: GadgetConnection? = null
+    private var portraitJob: Job? = null
+    private var portraitVm = ""
     private var linkJob: Job? = null
     private var notificationJob: Job? = null
     private val defaultNetwork = DefaultNetwork()
@@ -78,6 +80,7 @@ class MuseLinkService : Service() {
             upload = ::upload,
             listener = work,
             trace = app.status.trace,
+            gate = app.actionGate,
         )
         talk = TalkController(this, scope, { connection?.session }, { connection?.record?.nodeId }, work::replied)
         getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
@@ -176,7 +179,9 @@ class MuseLinkService : Service() {
                 http = OkHttpMuseHttp(),
                 sockets = OkHttpSockets(),
                 appVersion = BuildConfig.VERSION_NAME,
-                onInvoke = dispatcher::handle,
+                onInvoke = { command, params ->
+                    dispatcher.handlePaired(record.nodeId + "/" + record.preferredVmId, command, params)
+                },
                 onState = ::onLinkState,
                 onRecordChanged = app.pairing::save,
             )
@@ -185,6 +190,7 @@ class MuseLinkService : Service() {
                 current.run()
             } finally {
                 connection = null
+                portraitJob?.cancel()
                 dispatcher.museGone()
             }
             // Muse forgot this gadget, or its tokens can no longer be refreshed: the owner has to pair again.
@@ -195,6 +201,22 @@ class MuseLinkService : Service() {
     }
 
     private fun onLinkState(state: LinkState) {
+        portraitJob?.cancel()
+        if (state is LinkState.Connecting) portraitVm = state.sessionId
+        if (state == LinkState.Connected) {
+            val current = connection
+            val session = current?.session
+            if (current != null && session != null && portraitVm.isNotBlank()) {
+                val store = app.pairing.portrait
+                val binding = store.bind(current.record.nodeId, portraitVm)
+                portraitJob = scope.launch(Dispatchers.IO) {
+                    store.watch(binding, session) {
+                        app.pairing.paired.value && !app.prefs.policy.value.paused &&
+                            getSystemService(android.os.PowerManager::class.java).isInteractive
+                    }
+                }
+            }
+        }
         app.status.link.value = when (state) {
             LinkState.Connected -> AppStatus.Link.Ready
             is LinkState.Retrying -> AppStatus.Link.Retrying(state.reason)

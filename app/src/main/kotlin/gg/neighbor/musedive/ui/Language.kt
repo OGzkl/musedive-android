@@ -31,7 +31,7 @@ object Language {
 
     fun wrap(context: Context): Context {
         val prefs = prefs(context)
-        val tag = prefs.getString("choice", "en") ?: "en"
+        val tag = prefs.getString("choice", "zh") ?: "zh"
         if (Build.VERSION.SDK_INT >= 33) {
             // An empty list after the first launch means the owner chose Android's system default.
             if (!prefs.getBoolean("initialized", false)) {
@@ -57,11 +57,11 @@ object Language {
 fun LanguagePicker(code: String = "01") {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    val language = if (LocalConfiguration.current.locales[0].language == "ja") "ja" else "en"
+    val language = LocalConfiguration.current.locales[0].language.takeIf { it in listOf("zh", "ja") } ?: "en"
     SectionHeading(code, stringResource(R.string.details_language))
     Module {
         Row(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(Space.m)) {
-            for ((tag, label) in listOf("en" to R.string.language_english, "ja" to R.string.language_japanese)) {
+            for ((tag, label) in listOf("zh" to R.string.language_chinese, "en" to R.string.language_english, "ja" to R.string.language_japanese)) {
                 val active = language == tag
                 Key(
                     stringResource(label),

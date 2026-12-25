@@ -26,9 +26,13 @@ class TextTyper(private val phone: PhoneActions, private val clock: Clock) {
 
     suspend fun type(start: TextField, text: String, methods: List<TypeMethod>, clear: Boolean): Outcome {
         var field = start
+        val window = phone.windowId()
+        val pkg = phone.activePackage()
+        fun sameWindow() = phone.windowId() == window && phone.activePackage() == pkg
         var applied: TypeMethod? = null
         var masked = false
         for (method in methods) {
+            if (!sameWindow()) return Outcome(applied, false, "focus")
             if (method == TypeMethod.SET_TEXT && !clear && !TextInsert.canRewrite(field)) {
                 masked = true
                 continue
@@ -42,11 +46,14 @@ class TextTyper(private val phone: PhoneActions, private val clock: Clock) {
             if (!ok) continue
             applied = method
             val after = readBack(field, method, edit, text)
-            if (after != null && TextInsert.committed(method, edit, text, after)) return Outcome(method, true)
+            if (after == null || !sameWindow() || after.ref != field.ref) return Outcome(method, false, "focus")
+            if (TextInsert.committed(method, edit, text, after)) return Outcome(method, true)
             // Only set_text can be undone exactly; after a paste or input-method commit another try could type twice.
             if (method != TypeMethod.SET_TEXT || field.password) return Outcome(method, false, "verify")
-            phone.setText(field, field.text, field.selectionEnd.coerceAtLeast(0).coerceAtMost(field.text.length))
+            if (!phone.setText(field, field.text, field.selectionEnd.coerceAtLeast(0).coerceAtMost(field.text.length)))
+                return Outcome(method, false, "verify")
             field = phone.reread(field) ?: return Outcome(method, false, "verify")
+            if (field.ref != start.ref || field.text != start.text) return Outcome(method, false, "verify")
         }
         return Outcome(applied, false, if (applied == null) "insert" else "verify", maskedPassword = masked && applied == null)
     }

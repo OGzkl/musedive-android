@@ -1,0 +1,11 @@
+<resources>
+    <string name="speed_title">操作速度</string>
+    <string name="speed_stable">安定</string>
+    <string name="speed_balanced">標準</string>
+    <string name="speed_fast">高速</string>
+    <string name="speed_slow_hint">従来の待機時間で画像を送信します。</string>
+    <string name="speed_default_hint">文字優先。要素がないときに画面を添付します。</string>
+    <string name="speed_fast_hint">待機を短縮し、要求時のみ画面を送信します。</string>
+    <string name="speed_trace">間隔には通信、処理、待機時間が含まれます。</string>
+    <string name="speed_gap">前の処理から %1$d ms</string>
+</resources>

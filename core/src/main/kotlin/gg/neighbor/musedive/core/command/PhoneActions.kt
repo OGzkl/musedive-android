@@ -29,7 +29,10 @@ sealed class TapKind {
 data class LauncherApp(val label: String, val packageName: String)
 
 sealed class Screenshot {
-    class Jpeg(val bytes: ByteArray, val width: Int, val height: Int) : Screenshot()
+    sealed class Frame(val width: Int, val height: Int, val captures: Int) : Screenshot()
+    class Local(width: Int, height: Int, captures: Int) : Frame(width, height, captures)
+    class Jpeg(val bytes: ByteArray, width: Int, height: Int,
+        val encodes: Int = 1, captures: Int = 1) : Frame(width, height, captures)
     /** [reason]: `api_level`, `secure_window`, `rate_limited`, `failed`. */
     data class Unavailable(val reason: String) : Screenshot()
 }
@@ -48,10 +51,15 @@ data class TextField(
  * in tests. Every call returns false or null instead of throwing when the phone cannot do it.
  */
 interface PhoneActions {
+    /** Visual feedback only. Call after input guards, never for queueing or observation. */
+    fun controlLight(active: Boolean, immediate: Boolean = false) {}
+    val speed: ActionSpeed get() = ActionSpeed.STABLE
     fun readiness(): Readiness
 
     /** Monotonic time of the latest window, content or scroll event: the settle wait watches it. */
     fun lastEventMs(): Long
+    /** Wake on a new event or the deadline. Timeouts preserve polling on quiet screens. */
+    suspend fun awaitChange(clock: Clock, after: Long, timeoutMs: Long) = clock.sleep(timeoutMs)
 
     /** The whole display in dp, without reading any window. */
     fun displaySizeDp(): Point
@@ -73,6 +81,8 @@ interface PhoneActions {
 
     /** Scrolls the largest scrollable view; false when there is none or it would not move. */
     suspend fun scroll(forward: Boolean): Boolean
+    fun touchEpoch(): Long = 0
+    suspend fun scrollList(window: Int, path: String, touch: Long): Boolean = false
 
     suspend fun launcherApps(): List<LauncherApp>
 
@@ -81,7 +91,10 @@ interface PhoneActions {
     /** Packages of the default launcher (Home). */
     fun homePackages(): Set<String>
 
-    suspend fun screenshot(maxSide: Int, quality: Double): Screenshot
+    suspend fun screenshot(request: ShotRequest): Screenshot
+    suspend fun recognize(image: Screenshot.Jpeg, region: OcrRegion): List<ScreenItem>? = null
+    fun rotation(): Int = 0
+    fun windowId(): Int = 0
 
     suspend fun focusedField(): TextField?
 

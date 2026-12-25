@@ -37,6 +37,7 @@ class PhoneDispatcherTest {
     private fun JsonObject.error() = this["error"]?.jsonPrimitive?.content
     private fun JsonObject.payload() = this["payload"]!!.jsonObject
 
+
     @Test fun verifiedActionsSkipTheFirstChangeTimeout() = runTest {
         val start = clock.now
         assertTrue(dispatcher.handle("phone.open", params("name" to "Chrome")).ok())
@@ -65,7 +66,7 @@ class PhoneDispatcherTest {
     @Test
     fun tapErrorsKeepTheIphoneWording() = runTest {
         phone.show("Next" to (200.0 to 500.0))
-        assertEquals("label not found on screen: Back", dispatcher.handle("phone.tap", params("label" to "Back")).error())
+        assertEquals("label not found on screen", dispatcher.handle("phone.tap", params("label" to "Back")).error())
         assertEquals("phone.tap requires x and y, or label", dispatcher.handle("phone.tap", params("x" to 3)).error())
     }
 
@@ -116,6 +117,25 @@ class PhoneDispatcherTest {
     }
 
     @Test
+    fun optimizedReadsOnlyCaptureWhenNeeded() = runTest {
+        phone.speed = ActionSpeed.BALANCED
+        phone.show("Hello" to (100.0 to 100.0))
+        dispatcher.handle("phone.screen", params()).payload()
+        assertTrue(phone.shotsAsked.isEmpty())
+        phone.show()
+        val fallback = dispatcher.handle("phone.screen", params()).payload()
+        assertEquals("AQID", fallback["data_base64"]!!.jsonPrimitive.content)
+        assertNull(fallback["vm_image_path"])
+        phone.speed = ActionSpeed.FAST
+        phone.shotsAsked.clear()
+        dispatcher.handle("phone.screen", params()).payload()
+        assertTrue(phone.shotsAsked.isEmpty())
+        val requested = dispatcher.handle("phone.screen", params("upload" to true)).payload()
+        assertNull(requested["data_base64"])
+        assertEquals("gadget-data/android-screen.jpg", requested["vm_image_path"]!!.jsonPrimitive.content)
+    }
+
+    @Test
     fun screenReturnsTextsImageAndUploadPath() = runTest {
         phone.show("Hello" to (100.0 to 100.0))
         val p = dispatcher.handle("phone.screen", JsonObject(emptyMap())).payload()
@@ -154,6 +174,60 @@ class PhoneDispatcherTest {
         assertTrue("data_base64" in payload, fitted.toString().take(200))
         assertEquals(ScreenCommands.CAPTURE_SIDE, phone.shotsAsked.first().first)
         assertTrue(phone.shotsAsked.size > 1)
+        assertEquals(1, phone.captures)
+        assertEquals(phone.shotsAsked.size, dispatcher.trace.entries.value.first().encodes)
+    }
+
+    private suspend fun visual(): JsonObject {
+        val p = dispatcher.handle("camera.capture", params()).payload()
+        return params("frame_id" to p.getValue("frame_id").jsonPrimitive.content, "image_x" to 160, "image_y" to 320)
+    }
+
+    @Test fun jpegCoordinatesMapOnceAtAllRotations() = runTest {
+        for (rotation in 0..3) {
+            phone.rotationValue = rotation
+            val tap = visual()
+            assertTrue(dispatcher.handle("phone.tap", tap).ok())
+            assertEquals(205.5 to 457.0, phone.taps.last())
+            assertTrue(!dispatcher.handle("phone.tap", tap).ok())
+        }
+        assertEquals(4, phone.taps.size)
+    }
+
+    @Test fun rejectStaleWindowRotationTreeSessionAndTime() = runTest {
+        suspend fun reject(change: () -> Unit) {
+            val request = visual()
+            change()
+            assertTrue(!dispatcher.handle("phone.tap", request).ok())
+        }
+        reject { phone.rotationValue = 2 }
+        reject { phone.windowValue++ }
+        reject { phone.show("New page" to (10.0 to 20.0)) }
+        reject { phone.pkg = "other" }
+        reject { dispatcher.museGone() }
+        reject { clock.now += 10001 }
+        val old = visual()
+        val new = visual()
+        assertTrue(!dispatcher.handle("phone.tap", old).ok())
+        assertTrue(!dispatcher.handle("phone.tap", JsonObject(new + ("image_y" to JsonPrimitive(640)))).ok())
+        assertTrue(!dispatcher.handle("phone.tap", params("image_x" to 10, "image_y" to 20)).ok())
+        assertTrue(phone.taps.isEmpty())
+    }
+
+    @Test fun captureDiscardsChangedPageBeforeUpload() = runTest {
+        var uploads = 0
+        val local = PhoneDispatcher(phone, clock, upload = { uploads++; "invalid" })
+        phone.shooter = { _, _ -> phone.windowValue++; phone.shot }
+        assertTrue(!local.handle("phone.screen", params()).ok())
+        assertEquals(0, uploads)
+        assertEquals(1, phone.captures)
+    }
+
+    @Test fun passwordFieldSuppressesImage() = runTest {
+        phone.show("field" to (20.0 to 30.0))
+        phone.items[0] = phone.items.first().copy(password = true)
+        assertTrue(!dispatcher.handle("camera.capture", params()).ok())
+        assertEquals(0, phone.captures)
     }
 
     @Test
@@ -174,11 +248,13 @@ class PhoneDispatcherTest {
 
     @Test
     fun typeFallsBackToPasteAfterAnUndoneSetText() = runTest {
-        phone.field = TextField("ab", 2, 2)
+        // Uppercasing the original value must restore it exactly before paste.
+        phone.field = TextField("AB", 2, 2)
         phone.transform = { it.uppercase() }
         val r = dispatcher.handle("phone.type", params("text" to "c"))
         assertTrue(r.ok(), r.toString())
         assertEquals("paste", r.payload()["method"]!!.jsonPrimitive.content)
+        assertEquals("ABc", phone.field?.text)
     }
 
     @Test

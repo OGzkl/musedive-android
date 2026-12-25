@@ -13,7 +13,11 @@ import kotlinx.coroutines.flow.update
  * names or coordinates (DESIGN.md 7.3).
  */
 class CommandTrace(private val keep: Int = 30) {
-    data class Entry(val command: String, val ok: Boolean, val code: String, val durationMs: Long, val atMs: Long)
+    data class Entry(val command: String, val ok: Boolean, val code: String, val durationMs: Long, val atMs: Long,
+        val queueMs: Long = 0, val readMs: Long = 0, val imageMs: Long = 0, val uploadMs: Long = 0,
+        val steps: List<Long> = emptyList(), val captures: Int = 0, val encodes: Int = 0, val imageBytes: Int = 0,
+        val source: String = "", val observations: Int = 0, val handoffs: Int = 0,
+        val reused: Boolean = false, val recognitionMs: Long = 0)
 
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
     val entries: StateFlow<List<Entry>> = _entries.asStateFlow()

@@ -154,7 +154,13 @@ internal fun SetupPage(requested: Step, state: SetupState, act: (SetupAction) ->
                     StepControls(step, act)
                 }
             }
-            if (step == Step.WELCOME) LanguagePicker(code = "")
+            if (step == Step.WELCOME) {
+                LanguagePicker(code = "")
+                if (state.agreed) {
+                    Key(stringResource(R.string.setup_home), { act(SetupAction.HOME) },
+                        Modifier.fillMaxWidth().padding(top = Space.l))
+                }
+            }
             if (step == Step.ACCESSIBILITY && granted == false && Build.VERSION.SDK_INT >= 33) {
                 Module(Modifier.padding(top = Space.l)) {
                     Text(stringResource(R.string.setup_restricted_title), style = MuseType.headline)

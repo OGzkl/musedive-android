@@ -1,0 +1,11 @@
+<resources>
+    <string name="speed_title">操作速度</string>
+    <string name="speed_stable">稳定</string>
+    <string name="speed_balanced">均衡</string>
+    <string name="speed_fast">极速</string>
+    <string name="speed_slow_hint">使用原有等待时间，读取屏幕时默认返回截图并上传副本。</string>
+    <string name="speed_default_hint">优先读取文字，找不到节点时附带截图。仅在明确请求时单独上传。</string>
+    <string name="speed_fast_hint">缩短等待，仅在明确请求时截图。页面加载慢或漏点时请切回均衡。</string>
+    <string name="speed_trace">耗时包含本机排队。间隔包含网络、云端处理及空闲时间。</string>
+    <string name="speed_gap">与上一条指令间隔 %1$d 毫秒</string>
+</resources>

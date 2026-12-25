@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "gg.neighbor.musedive.avatar"
     compileSdk = 36
+    buildToolsVersion = "36.1.0"
 
     defaultConfig {
         minSdk = 26

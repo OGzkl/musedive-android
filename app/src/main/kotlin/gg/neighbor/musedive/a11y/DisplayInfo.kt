@@ -15,6 +15,9 @@ import gg.neighbor.musedive.core.command.Point
  * DisplayManager, which any context may use (a service has no window to ask WindowManager about).
  */
 class DisplayInfo(private val context: Context) {
+    fun rotation(): Int = context.getSystemService(DisplayManager::class.java)
+        .getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: -1
+
     fun density(): Float = metrics().density
 
     fun sizePx(): AndroidPoint = metrics().let { AndroidPoint(it.widthPixels, it.heightPixels) }

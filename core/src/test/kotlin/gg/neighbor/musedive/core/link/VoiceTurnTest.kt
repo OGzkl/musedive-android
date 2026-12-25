@@ -37,6 +37,35 @@ class VoiceTurnTest {
     private fun row(json: String) = (json + "\n").encodeToByteArray()
 
     @Test
+    fun typedMessageUsesExistingChatWithoutAudio() = runTest {
+        val (vm, session) = connected()
+        val replies = mutableListOf<String>()
+        var accepted = false
+        val turn = VoiceTurn(session, {}, { replies += it }, nowMs = { testScheduler.currentTime },
+            onAccepted = { accepted = true })
+        val text = "打开“地图”\n查找 \"公园\""
+        val result = async { turn.runText(chat, "phone", text) }
+        val sub = vm.requests.receive()
+        assertEquals(subscription, sub.request.body.decodeToString())
+        vm.sendFrame(MuseServiceFrame(sub.streamId, Payload.Response(MuseApplicationResponse(200))))
+        val req = vm.requests.receive()
+        assertEquals("/chat/stream", req.request.path)
+        assertEquals(buildJsonObject {
+            put("device_id", JsonPrimitive("phone"))
+            put("session_id", JsonPrimitive(chat.toString()))
+            put("message", JsonPrimitive(text))
+            put("output_modality", JsonPrimitive("text"))
+        }, gg.neighbor.musedive.core.muse.MuseJson.parseObject(req.request.body))
+        vm.sendFrame(MuseServiceFrame(req.streamId, Payload.Response(MuseApplicationResponse(200,
+            body = ack.encodeToByteArray(), endBody = true))))
+        val answer = row("""{"type":"event","session_id":"$chat","payload":{"event":"message.assistant","message_id":"a1","reply_to_message_id":"m1","display_text":"已打开"}}""")
+        vm.sendFrame(MuseServiceFrame(sub.streamId, Payload.Body(MuseBodyChunk(answer, false))))
+        assertEquals(VoiceTurn.Outcome.Replied(1), result.await())
+        assertTrue(accepted)
+        assertEquals(listOf("已打开"), replies)
+    }
+
+    @Test
     fun aTurnSubscribesFirstSendsTheNoteAndCollectsReplies() = runTest {
         val (vm, session) = connected()
         val heard = mutableListOf<String>()

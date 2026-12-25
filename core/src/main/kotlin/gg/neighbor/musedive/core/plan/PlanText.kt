@@ -40,7 +40,7 @@ object PlanText {
     private val LINE_BREAKS = setOf('\n', '\r', ';')
     private val STEP_NUMBER_MARKS = setOf('.', ')', ':')
 
-    private enum class Verb { HOME, OPEN, TAP, SEE, BACK, SCROLL, WAIT, TYPE, ENTER }
+    private enum class Verb { HOME, OPEN, TAP, SEE, ENSURE, BACK, SCROLL, WAIT, TYPE, ENTER }
 
     private class Line(val number: Int, text: String) {
         val word: String
@@ -110,6 +110,12 @@ object PlanText {
             Verb.OPEN -> Step.Open(alternatives(line))
             Verb.TAP -> Step.Tap(alternatives(line))
             Verb.SEE -> Step.See(alternatives(line))
+            Verb.ENSURE -> {
+                val pair = line.argument.split("->").map { trimmed(it) }
+                if (pair.size != 2 || pair.any { '|' in it || PlanChars.length(it) !in 1..MAX_LABEL_LENGTH } ||
+                    pair[0].equals(pair[1], ignoreCase = true)) throw line.error(Reason.UNEXPECTED_ARGUMENT)
+                Step.Ensure(pair[0], pair[1])
+            }
             Verb.SCROLL -> Step.Scroll(direction(line))
             Verb.WAIT -> Step.Wait(seconds(line))
             Verb.TYPE -> Step.Type(typedText(line))
@@ -173,6 +179,7 @@ object PlanText {
         is Step.Open -> written(Verb.OPEN, listed(step.names))
         is Step.Tap -> written(Verb.TAP, listed(step.labels))
         is Step.See -> written(Verb.SEE, listed(step.labels))
+        is Step.Ensure -> written(Verb.ENSURE, "${step.control} -> ${step.goal}")
         Step.Back -> written(Verb.BACK)
         is Step.Scroll -> written(Verb.SCROLL, step.direction.name)
         is Step.Wait -> written(Verb.WAIT, decimal(step.seconds))

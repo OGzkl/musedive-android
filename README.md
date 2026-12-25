@@ -1,16 +1,20 @@
-# MuseDive for Android
+# MuseHand for Android
+
+**CN.12.2 · versionCode 142**　基于 MuseDive 的 Android 中文版，支持无障碍读屏、局部 OCR、轻量图标识别和 AI 操作边缘光效。保留应用 ID `gg.neighbor.musedive.cn` 和原配对标识。
+
+首次从 GitHub 构建前，在项目根目录用 Python 3 运行 `python tools/prepare_vosk.py`。脚本从 Alpha Cephei 获取中文离线语音模型并校验 SHA-256。离线构建可预先将原版 `vosk-model-small-cn-0.22.zip` 放到 `app/src/main/assets/vosk-cn.zip`，再运行同一命令校验。
 
 [日本語](README.ja.md)
 
-Talk to Muse and let it use your Android phone. MuseDive registers the phone with your own Muse as a gadget
+Talk to Muse and let it use your Android phone. MuseHand registers the phone with your own Muse as a gadget
 ("MuseDive Android") and carries out Muse's `phone.*` commands through an Android accessibility service: it reads
 the on-screen text, taps, swipes, types (Japanese and emoji included) and opens apps.
 
-**[Get MuseDive for Android on GitHub Releases](https://github.com/notef-neighbor/musedive-android/releases)** · [Design](docs/DESIGN.md) · [Tools](docs/API-REFERENCE.md)
+**[Get MuseHand for Android on GitHub Releases](https://github.com/OGzkl/MuseHand/releases)** · [Design](docs/DESIGN.md) · [Tools](docs/API-REFERENCE.md)
 
 This independent community project requires your own Muse. No ESP32 board is needed. For same-phone registration use a Mac or a [Windows PC with BLE and USB](windows-relay/README.md). See [Pair with Muse](#pair-with-muse). The app is under development. Check the active screen before asking Muse to perform sensitive actions.
 
-**Privacy.** When requested, screen content, screenshots and voice input can be sent to your Muse on Meta's servers. The latest uploaded screen image stays in your Muse until replaced. Exclude sensitive apps in Details. Pause in the notification or disable MuseDive in Android accessibility settings to stop control. Keep pairing files and SDK tokens private.
+**Privacy.** When requested, screen content, screenshots and voice input can be sent to your Muse on Meta's servers. The latest uploaded screen image stays in your Muse until replaced. Exclude sensitive apps in Details. Pause in the notification or disable MuseHand in Android accessibility settings to stop control. Keep pairing files and SDK tokens private.
 
 ## Build from source
 
@@ -37,15 +41,15 @@ Android 13.
 - Or copy the APK to the phone and open it (allow "Install unknown apps" for the file manager when asked).
 
 On Android 13 and later, an app installed outside Google Play cannot turn on its accessibility service until you
-allow it: Settings › Apps › MuseDive › ⋮ › **Allow restricted settings**. The setup screen says so at that step.
+allow it: Settings › Apps › MuseHand › ⋮ › **Allow restricted settings**. The setup screen says so at that step.
 
 ## Set up (in the app)
 
 1. **Welcome**.
-2. **What MuseDive reads, and why**: read it and tap **Agree** (nothing is turned on before this).
-3. **Accessibility**: turn on MuseDive in Settings › Accessibility.
+2. **What MuseHand reads, and why**: read it and tap **Agree** (nothing is turned on before this).
+3. **Accessibility**: turn on MuseHand in Settings › Accessibility.
 4. **Microphone** and 5. **Notifications**: allow both.
-6. **Keep running in the background**: choose "Don't optimise" / "Unrestricted" for MuseDive.
+6. **Keep running in the background**: choose "Don't optimise" / "Unrestricted" for MuseHand.
 7. **Pair with Muse** (next section).
 8. **Your Muse avatar**. Tap Muse to talk or hold to hide without disconnecting. Drag to either side to
    leave just the face visible. Tap the face to restore it. The **MUSE** Quick Settings tile and the home
@@ -56,19 +60,19 @@ allow it: Settings › Apps › MuseDive › ⋮ › **Allow restricted settings
 
 Press the talk button, speak, and Muse acts on the phone; the screen you are on stays as it is. When Muse finishes
 you get "Muse" with its last answer, or "Done ✓". **Details** shows each setup item, the pairing, the last
-commands (name, result and how long each took; never screen text) and the list of apps MuseDive must never read or touch.
+commands (name, result and how long each took; never screen text) and the list of apps MuseHand must never read or touch.
 
 New voice requests share one dedicated Muse side chat on this installation. Restarting the app or reconnecting keeps the same chat. Clearing app data or reinstalling starts a new one. Existing main chat messages stay where they are.
 
-**PayPay** — When MuseDive detects a PayPay window, it turns off its own accessibility service and stops the link. If PayPay still shows a restriction, reopen it. After payment, tap the notification or go to Settings → Accessibility → MuseDive to turn it back on.
+**PayPay** — When MuseHand detects a PayPay window, it turns off its own accessibility service and stops the link. If PayPay still shows a restriction, reopen it. After payment, tap the notification or go to Settings → Accessibility → MuseHand to turn it back on.
 
 ## Pair with Muse
 
 ### Muse Pair QR (0.1.2+)
 
-1. Choose Mac or Windows in MuseDive. On your computer open Muse Pair for [Mac](https://museearth.ai/download/muse-pair) or [Windows](https://museearth.ai/download/muse-pair-windows) with Bluetooth enabled.
+1. Choose Mac or Windows in MuseHand. On your computer open Muse Pair for [Mac](https://museearth.ai/download/muse-pair) or [Windows](https://museearth.ai/download/muse-pair-windows) with Bluetooth enabled.
 2. Enter your [SDK token](https://gadgets.muse.ai/settings/sdk-tokens) in Muse Pair. In Muse → Settings → Devices, add the device shown by Muse Pair.
-3. Scan the private code in MuseDive with Google Play services. Never share or capture it. Android hardware verification is pending.
+3. Scan the private code in MuseHand with Google Play services. Never share or capture it. Android hardware verification is pending.
 
 For the following methods choose **USB, Bluetooth or pairing file**.
 
@@ -80,9 +84,9 @@ One user reported pairing without a Mac after giving Muse SSH and Android Debug 
 
 Start by asking Muse **without granting access**:
 
-> Can you help me pair MuseDive on Android without a Mac? First explain what devices and permissions you need, what each command does, and how to revoke access. Wait for my approval before making changes.
+> Can you help me pair MuseHand on Android without a Mac? First explain what devices and permissions you need, what each command does, and how to revoke access. Wait for my approval before making changes.
 
-SSH and ADB can give broad control over a computer and phone. Only use devices you control. Review each step, keep debugging off the public internet and never paste private keys, SDK tokens or pairing files into chat. Verify the linked Muse in MuseDive. Even if setup fails, revoke temporary SSH access, remove ADB authorizations and turn off any debugging you enabled.
+SSH and ADB can give broad control over a computer and phone. Only use devices you control. Review each step, keep debugging off the public internet and never paste private keys, SDK tokens or pairing files into chat. Verify the linked Muse in MuseHand. Even if setup fails, revoke temporary SSH access, remove ADB authorizations and turn off any debugging you enabled.
 
 ### Pairing file
 
@@ -98,7 +102,7 @@ bash Scripts/muse-pair.sh --token-file /path/to/sdk-token --out ~/muse-pairing-a
 
 Add the gadget in the Muse app when the script asks, then copy the file to the phone (for example
 `adb push ~/muse-pairing-android.json /sdcard/Download/`) and choose it in **Pair with Muse › Choose pairing file**.
-MuseDive checks it with Muse, keeps it encrypted with the Android Keystore and offers to delete the copy. Use a
+MuseHand checks it with Muse, keeps it encrypted with the Android Keystore and offers to delete the copy. Use a
 new file for this phone: reusing the iPhone's file makes the two phones keep pushing each other off Muse. Never
 commit or share the file; it holds Muse tokens.
 

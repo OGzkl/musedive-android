@@ -14,12 +14,50 @@ import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
 
 class PlanExecutorTest {
+    @Test fun conditionalNavigationSkipsCompletedAndVerifiesNewPages() = runTest {
+        val text = "ADVPILOT 1;ENSURE 通讯录 -> 新的朋友;END"
+        assertEquals(PlanText.parse(text), PlanText.parse(PlanText.render(PlanText.parse(text))))
+        phone.show("通讯录" to (60.0 to 600.0))
+        phone.onTap = { _, _ -> phone.show("新的朋友" to (80.0 to 80.0)) }
+        assertEquals(Outcome.VERIFIED, run(text).outcome)
+        assertEquals(Outcome.VERIFIED, run(text).outcome)
+        assertEquals(1, phone.taps.size)
+    }
+
+    @Test fun conditionalNavigationDoesNotReplayOrGuess() = runTest {
+        val text = "ADVPILOT 1;ENSURE Open -> Results;END"
+        phone.show("Open" to (10.0 to 80.0), "Open" to (40.0 to 160.0))
+        assertEquals(Reason.LABEL_AMBIGUOUS, run(text).reason)
+        assertEquals(0, phone.taps.size)
+        phone.show("Open" to (10.0 to 80.0))
+        assertEquals(Reason.NOT_SEEN, run(text).reason)
+        assertEquals(1, phone.taps.size)
+        phone.onTap = { _, _ -> phone.pkg = "other"; phone.show("Results" to (1.0 to 1.0)) }
+        assertEquals(Reason.POLICY, run(text).reason)
+    }
+    @Test fun sameScreenAndTargetCannotLoop() = runTest {
+        phone.show("Open" to (80.0 to 80.0))
+        assertEquals(Reason.NO_EFFECT, run("ADVPILOT 1;TAP Open;TAP Open;END").reason)
+        assertEquals(1, phone.taps.size)
+    }
+
     private val clock = FakeClock()
     private val phone = FakePhone(clock)
     private var policy = OwnerPolicy()
     private val executor = PlanExecutor(phone, clock, owner = { policy })
 
     private suspend fun run(text: String) = executor.run(PlanText.parse(text), clock.now + 60_000)
+
+    @Test
+    fun fastTapRequiresChangedScreenAndExpectedTarget() = runTest {
+        phone.speed = gg.neighbor.musedive.core.command.ActionSpeed.FAST
+        phone.show("Open" to (80.0 to 80.0))
+        phone.onTap = { _, _ -> phone.show("Next" to (80.0 to 80.0)) }
+        val start = clock.now
+        assertEquals(Outcome.VERIFIED, run("ADVPILOT 1;TAP Open;SEE Next;END").outcome)
+        assertEquals(125L, clock.now - start)
+        assertEquals(Reason.NOT_SEEN, run("ADVPILOT 1;TAP Next;SEE Next;END").reason)
+    }
 
     @Test
     fun homeAndOpenCheckThemselves() = runTest {

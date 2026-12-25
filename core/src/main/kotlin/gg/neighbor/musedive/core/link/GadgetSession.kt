@@ -91,6 +91,7 @@ class GadgetSession(
         service: MuseServiceType = MuseServiceType.DAEMON,
         headers: List<MuseHeader> = emptyList(),
         timeoutMs: Long = 8_000,
+        maxReplyBytes: Int = Int.MAX_VALUE,
     ): HttpReply? {
         val t = transport ?: return null
         var streamId = 0L
@@ -98,7 +99,7 @@ class GadgetSession(
             val pending = sendLock.withLock {
                 val opened = t.encryptHttpRequest(method, path, body, service, headers)
                 streamId = opened.streamId
-                sideStreams.expectReply(streamId).also { opened.frames.forEach { socket.send(it) } }
+                sideStreams.expectReply(streamId, maxReplyBytes).also { opened.frames.forEach { socket.send(it) } }
             }
             return withTimeoutOrNull(timeoutMs) { pending.reply.await() }
         } catch (e: CancellationException) {
@@ -263,6 +264,7 @@ class GadgetSession(
         return null
     }
 
+    private val invocationScope = java.util.UUID.randomUUID().toString()
     private fun handleInvoke(message: JsonObject, invokes: CoroutineScope) {
         val invokeId = message.string("id")?.takeIf { it.isNotEmpty() } ?: return
         val command = message.string("command")
@@ -284,7 +286,12 @@ class GadgetSession(
         // the order Muse sent the invokes, before the next frame is read.
         invokes.launch(start = CoroutineStart.UNDISPATCHED) {
             val result = try {
-                onInvoke(command, params)
+                val request = if (command in GadgetTools.mutations && "operation_id" !in params) {
+                    // Only deduplicate exact retransmissions inside this connection. IDs may restart on reconnect.
+                    val key = java.util.UUID.nameUUIDFromBytes((invocationScope + invokeId).toByteArray())
+                    JsonObject(params + ("operation_id" to JsonPrimitive("link-$key")))
+                } else params
+                onInvoke(command, request)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

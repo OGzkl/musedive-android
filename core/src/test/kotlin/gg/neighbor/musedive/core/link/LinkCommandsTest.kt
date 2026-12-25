@@ -176,7 +176,7 @@ class LinkCommandsTest {
 
         assertEquals("unknown command: phone.fly", error("phone.fly"))
         assertEquals("phone.tap requires x and y, or label", error("phone.tap"))
-        assertEquals("label not found on screen: Bluetooth", error("phone.tap", params("label" to "Bluetooth")))
+        assertEquals("label not found on screen", error("phone.tap", params("label" to "Bluetooth")))
         assertEquals("unknown direction: sideways (use down, up, left, right)", error("phone.swipe", params("direction" to "sideways")))
         assertTrue(error("phone.run", params("plan" to "TAP x"))!!.startsWith("invalid plan: "))
         policy = OwnerPolicy(paused = true)

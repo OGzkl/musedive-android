@@ -1,16 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">MuseDive</string>
-    <string name="a11y_label">MuseDive</string>
+    <string name="app_name">MuseHand</string>
+    <string name="a11y_label">MuseHand</string>
     <string name="a11y_summary">Lets your Muse use this phone when you ask</string>
-    <string name="a11y_description">MuseDive lets your own Muse read the text on your screen and tap, swipe, type and open apps when you ask it to. Screen content is sent over the internet to your Muse, which runs on Meta\'s servers, only for the command that needs it. The latest screenshot stays in your Muse\'s files (gadget-data/android-screen.jpg) until the next one replaces it; MuseDive itself stores nothing. Password fields are never read. MuseDive is not an assistive tool for disabilities.</string>
+    <string name="a11y_description">MuseHand lets your own Muse read the text on your screen and tap, swipe, type and open apps when you ask it to. Screen content is sent over the internet to your Muse, which runs on Meta\'s servers, only for the command that needs it. The latest screenshot stays in your Muse\'s files (gadget-data/android-screen.jpg) until the next one replaces it; MuseHand itself stores nothing. Password fields are never read. MuseHand is not an assistive tool for disabilities.</string>
     <string name="tile_label">MUSE</string>
 
     <string name="channel_link">Muse link</string>
     <string name="channel_talk">Talking and working</string>
     <string name="channel_result">Muse finished</string>
 
-    <string name="link_off">MuseDive is off</string>
+    <string name="link_off">MuseHand is off</string>
     <string name="link_not_paired">Not paired with Muse yet</string>
     <string name="link_connecting">Connecting to Muse…</string>
     <string name="link_ready">Ready — Muse can use this phone</string>
@@ -32,7 +32,7 @@
     <string name="talk_thinking">Muse is thinking</string>
     <string name="talk_answering">Muse is answering</string>
     <string name="talk_not_connected">Muse is not connected yet</string>
-    <string name="talk_no_mic">MuseDive cannot use the microphone. Allow it in MuseDive first.</string>
+    <string name="talk_no_mic">MuseHand cannot use the microphone. Allow it in MuseHand first.</string>
     <string name="talk_nothing_heard">I didn\'t hear anything</string>
     <string name="talk_failed">Muse didn\'t answer. Try again.</string>
 
@@ -53,31 +53,31 @@
     <string name="allow">Allow</string>
     <string name="agree">Agree</string>
     <string name="not_now">Not now</string>
-    <string name="agree_first">Agree to “What MuseDive reads, and why” first</string>
+    <string name="agree_first">Agree to “What MuseHand reads, and why” first</string>
     <string name="step_count">Step %1$d of %2$d</string>
 
-    <string name="step_welcome_title">Welcome to MuseDive</string>
+    <string name="step_welcome_title">Welcome to MuseHand</string>
     <string name="step_welcome_body">Ask Muse to use this phone for you. Your own Muse can read the screen, tap, type and open apps when you ask.</string>
-    <string name="step_disclosure_title">What MuseDive reads, and why</string>
-    <string name="step_disclosure_body">MuseDive uses Android\'s accessibility service to do what you ask Muse to do on this phone.\n\n• What it reads: the text and positions of what is on your screen, a screenshot when Muse asks to see it, and the text you ask it to type.\n\n• Why: so Muse can carry out your request on this phone.\n\n• Where it goes: over the internet to your own Muse, which runs on Meta\'s servers, and only for the command that needs it. The latest screenshot is also kept as a file in your Muse (gadget-data/android-screen.jpg) until the next one replaces it. MuseDive itself stores nothing and shares nothing with anyone else. Password fields are never read.\n\n• On this phone: if Muse presses the screenshot key, Android saves that screenshot to your photos like any other.\n\n• How to stop: Pause in Details or the notification, Stop while Muse is working, or turn MuseDive off in Settings › Accessibility.</string>
-    <string name="step_a11y_title">Turn on MuseDive in Accessibility</string>
-    <string name="step_a11y_body">Open Accessibility, then look under “Installed apps” or “Downloaded apps”. Tap MuseDive, turn on “Use MuseDive” and review the Android prompt. Return here to check the switch.</string>
+    <string name="step_disclosure_title">What MuseHand reads, and why</string>
+    <string name="step_disclosure_body">MuseHand uses Android\'s accessibility service to do what you ask Muse to do on this phone.\n\n• What it reads: the text and positions of what is on your screen, a screenshot when Muse asks to see it, and the text you ask it to type.\n\n• Why: so Muse can carry out your request on this phone.\n\n• Where it goes: over the internet to your own Muse, which runs on Meta\'s servers, and only for the command that needs it. The latest screenshot is also kept as a file in your Muse (gadget-data/android-screen.jpg) until the next one replaces it. MuseHand itself stores nothing and shares nothing with anyone else. Password fields are never read.\n\n• On this phone: if Muse presses the screenshot key, Android saves that screenshot to your photos like any other.\n\n• How to stop: Pause in Details or the notification, Stop while Muse is working, or turn MuseHand off in Settings › Accessibility.</string>
+    <string name="step_a11y_title">Turn on MuseHand in Accessibility</string>
+    <string name="step_a11y_body">Open Accessibility, then look under “Installed apps” or “Downloaded apps”. Tap MuseHand, turn on “Use MuseHand” and review the Android prompt. Return here to check the switch.</string>
     <string name="step_a11y_restricted">If you installed outside Google Play, open App info and tap ⋮ → Allow restricted settings. Only do this if you trust the installer. Return to Accessibility and try the switch again.</string>
     <string name="step_mic_title">Microphone</string>
-    <string name="step_mic_body">Tap Allow and choose “While using the app”. MuseDive starts listening only when you press Talk.</string>
+    <string name="step_mic_body">Tap Allow and choose “While using the app”. MuseHand starts listening only when you press Talk.</string>
     <string name="step_notif_title">Notifications</string>
     <string name="step_notif_body">Allow notifications to see when Muse is working. You can pause access or talk to Muse from the notification.</string>
     <string name="step_battery_title">Keep running in the background</string>
-    <string name="step_battery_body">To stay connected while the screen is off, switch the list to “All apps”, choose MuseDive, then select “Don\'t optimise” or “Unrestricted”. This may use more battery.</string>
+    <string name="step_battery_body">To stay connected while the screen is off, switch the list to “All apps”, choose MuseHand, then select “Don\'t optimise” or “Unrestricted”. This may use more battery.</string>
     <string name="step_pair_title">Pair with Muse</string>
     <string name="step_pair_body">Choose Mac or Windows to scan a Muse Pair QR code. USB, Bluetooth and file import are also available.</string>
     <string name="step_button_title">Your Muse avatar</string>
     <string name="step_button_body">Tap Muse to talk. Hold to hide. Drag to either edge to tuck Muse away, then tap the face to bring it back. Use the MUSE Quick Settings tile to show or hide the avatar.</string>
     <string name="add_tile">Add Quick Settings tile</string>
-    <string name="assistant_body">Optional: choose MuseDive as the digital assistant app to start talking by holding the power or Home button. Not every phone lists it.</string>
+    <string name="assistant_body">Optional: choose MuseHand as the digital assistant app to start talking by holding the power or Home button. Not every phone lists it.</string>
     <string name="assistant_settings">Open default apps</string>
     <string name="step_start_title">Start</string>
-    <string name="step_start_body">Start the link. MuseDive stays connected so Muse can use this phone when you ask.</string>
+    <string name="step_start_body">Start the link. MuseHand stays connected so Muse can use this phone when you ask.</string>
     <string name="start">Start</string>
 
     <string name="home_talk">Talk</string>
@@ -95,9 +95,9 @@
     <string name="details_no_commands">No commands yet</string>
     <string name="details_command_line">%1$s · %2$s · %3$d ms</string>
     <string name="details_blocked">Blocked apps</string>
-    <string name="details_blocked_body">MuseDive never reads or acts in these apps. Suggested: your password manager and banking apps.</string>
+    <string name="details_blocked_body">MuseHand never reads or acts in these apps. Suggested: your password manager and banking apps.</string>
     <string name="details_forget">Forget pairing</string>
-    <string name="details_version">MuseDive for Android %1$s</string>
+    <string name="details_version">MuseHand for Android %1$s</string>
     <string name="setup_accessibility">Accessibility service</string>
     <string name="setup_mic">Microphone</string>
     <string name="setup_notifications">Notifications</string>
@@ -154,8 +154,8 @@
     <string name="setup_restricted_title">Switch greyed out?</string>
     <string name="setup_denied">No prompt? Open App info to review permissions and notifications.</string>
     <string name="setup_pair_action">Choose how to pair</string>
-    <string name="payment_stop_title">MuseDive stopped for PayPay</string>
-    <string name="payment_stop_body">After payment, tap here and turn MuseDive back on in Accessibility.</string>
+    <string name="payment_stop_title">MuseHand stopped for PayPay</string>
+    <string name="payment_stop_body">After payment, tap here and turn MuseHand back on in Accessibility.</string>
     <string name="qr_choose">Which computer will you use for Muse Pair?</string>
     <string name="qr_other">USB, Bluetooth or pairing file</string>
     <string name="qr_download">On your %1$s, open this address and run Muse Pair with Bluetooth on.</string>
