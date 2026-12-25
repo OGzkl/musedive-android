@@ -17,8 +17,13 @@ class PaymentStopTest {
     private val payPay = "jp.ne.paypay.android.app"
     private val window = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
 
-    @Test fun onlyPayPayWindowTriggersStop() {
+    @Test fun onlyPayPayAndCashierWindowsTriggerStop() {
         assertTrue(PaymentStop.matches(window, StringBuilder(payPay)))
+        assertTrue(PaymentStop.matches(window, "com.tencent.mm", "com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI"))
+        assertTrue(PaymentStop.matches(window, "com.eg.android.AlipayGphone", "com.alipay.android.msp.ui.views.MspAppCashierActivity"))
+        // Regular WeChat / Alipay home screens must NOT disable accessibility.
+        assertFalse(PaymentStop.matches(window, "com.tencent.mm", "com.tencent.mm.ui.LauncherUI"))
+        assertFalse(PaymentStop.matches(window, "com.eg.android.AlipayGphone", "com.eg.android.AlipayGphone.AlipayLogin"))
         assertFalse(PaymentStop.matches(window, null))
         assertFalse(PaymentStop.matches(window, "$payPay.other"))
         assertFalse(PaymentStop.matches(window, "com.android.settings"))

@@ -20,4 +20,7 @@
     <string name="shizuku_denied">Shizuku 授权被拒绝，开关保持关闭。</string>
     <string name="task_no_animation">任务期间关闭系统动画</string>
     <string name="task_no_keyboard">任务期间隐藏软键盘</string>
+    <string name="timing_parts">排队 %1$d · 读屏 %2$d · 截图 %3$d · 上传 %4$d · 其余 %5$d ms</string>
+    <string name="timing_steps">各步耗时（ms，已含在总计内）%1$s</string>
+    <string name="image_stats">截屏 %1$d 次 · 编码 %2$d 次 · %3$d 字节</string>
 </resources>

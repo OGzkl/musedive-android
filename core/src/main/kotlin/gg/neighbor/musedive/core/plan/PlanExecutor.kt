@@ -14,6 +14,7 @@ import gg.neighbor.musedive.core.command.Settle
 import gg.neighbor.musedive.core.command.ActionSpeed
 import gg.neighbor.musedive.core.command.SwipeGeometry
 import gg.neighbor.musedive.core.command.TapKind
+import gg.neighbor.musedive.core.command.TargetResolver
 import gg.neighbor.musedive.core.command.TextTyper
 import gg.neighbor.musedive.core.command.TreeSignature
 import gg.neighbor.musedive.core.command.TypeMethod
@@ -91,7 +92,9 @@ class PlanExecutor(
             is Step.Ensure -> ensurePage(step)
             Step.Back -> stroke { phone.global(GlobalAction.BACK) }
             is Step.Scroll -> stroke { scroll(step.direction) }
+            is Step.ScrollUntil -> scrollUntil(step.labels)
             is Step.Wait -> clock.sleep(minOf((step.seconds * 1000).toLong(), remaining()))
+            is Step.WaitUntil -> waitUntilLabels(step.labels)
             is Step.Type -> act(verified = true) {
                 val field = typer.focused() ?: throw Stop(Reason.INPUT_FAILED)
                 typer.type(field, step.text, TypeMethod.chain(null, phone.readiness().imeAccess)!!, clear = false).committed
@@ -201,12 +204,13 @@ class PlanExecutor(
             } ?: throw Stop(Reason.LABEL_NOT_FOUND)
         }
         if (fresh.packageName != shown.packageName) throw Stop(Reason.POLICY)
-        val candidates = ScreenText.exactMatches(fresh.items, labels).distinctBy { it.centerX to it.centerY }
-        if (candidates.size > 1) throw Stop(Reason.LABEL_AMBIGUOUS)
-        val target = candidates.singleOrNull() ?: throw Stop(Reason.LABEL_NOT_FOUND)
-        if (target.password || !target.enabled || window != phone.windowId() ||
-            (target.windowId != null && target.windowId != window) ||
-            (target.app != null && target.app != fresh.packageName)) throw Stop(Reason.POLICY)
+        if (window != phone.windowId()) throw Stop(Reason.POLICY)
+        val target = when (val resolved = TargetResolver.resolveLabels(fresh, labels, phone.activePackage(), window)) {
+            is TargetResolver.Result.Hit -> resolved.item
+            TargetResolver.Result.Missing -> throw Stop(Reason.LABEL_NOT_FOUND)
+            is TargetResolver.Result.Ambiguous -> throw Stop(Reason.LABEL_AMBIGUOUS)
+            TargetResolver.Result.PolicyBlocked -> throw Stop(Reason.POLICY)
+        }
         val signature = TreeSignature.of(fresh)
         if (!visited.add(Triple(signature, target.centerX.toInt(), target.centerY.toInt()))) throw Stop(Reason.NO_EFFECT)
         baseline = signature
@@ -229,6 +233,18 @@ class PlanExecutor(
         }
         Settle.waitForQuiet(phone, clock, start)
         unchecked = true
+    }
+
+    private suspend fun waitUntilLabels(labels: List<String>) {
+        waitFor(minOf(tuning.seeMs, remaining())) { snap ->
+            ScreenText.exactMatches(snap.items, labels).isNotEmpty()
+        } ?: throw Stop(Reason.NOT_SEEN)
+        confirmed()
+    }
+
+    private suspend fun scrollUntil(labels: List<String>) {
+        scrollUntilTarget(phone, clock, labels, MAX_SCROLL_UNTIL, ::check, ::snapshot) { scroll(PilotPlan.Direction.DOWN) }
+        confirmed()
     }
 
     private suspend fun see(labels: List<String>) {
@@ -267,30 +283,8 @@ class PlanExecutor(
         return phone.swipe(from.x, from.y, to.x, to.y, SwipeGeometry.durationMs(null))
     }
 
-    private suspend fun verifyWindow(start: Long, timeout: Long, failure: Reason, matches: (String) -> Boolean) {
-        // A splash or chooser can replace the first matching window during the transition.
-        // Poll lightweight activePackage() + awaitChange instead of dumping full accessibility trees on every tick.
-        val until = clock.nowMs() + timeout
-        while (true) {
-            if (!waitForPackage((until - clock.nowMs()).coerceAtLeast(0), matches)) throw Stop(failure)
-            Settle.waitForQuiet(phone, clock, start, verified = true)
-            check()
-            if (phone.activePackage()?.let(matches) == true) return
-            if (clock.nowMs() >= until) throw Stop(failure)
-        }
-    }
-
-    private suspend fun waitForPackage(timeout: Long, matches: (String) -> Boolean): Boolean {
-        val until = clock.nowMs() + minOf(timeout, remaining())
-        while (true) {
-            check()
-            if (phone.activePackage()?.let(matches) == true) return true
-            val left = until - clock.nowMs()
-            if (left <= 0) return false
-            val seen = phone.lastEventMs()
-            phone.awaitChange(clock, seen, minOf(tuning.pollMs, left))
-        }
-    }
+    private suspend fun verifyWindow(start: Long, timeout: Long, failure: Reason, matches: (String) -> Boolean) =
+        verifyTargetWindow(phone, clock, start, timeout, tuning.pollMs, failure, ::remaining, ::check, matches)
 
     private fun confirmed() {
         baseline = null
@@ -332,5 +326,9 @@ class PlanExecutor(
     private fun allowed(visible: Set<String>) {
         val policy = owner()
         if (policy.paused || policy.blocksAny(visible)) throw Stop(Reason.POLICY)
+    }
+
+    private companion object {
+        const val MAX_SCROLL_UNTIL = 8
     }
 }

@@ -52,6 +52,12 @@ class AppPrefs(context: Context) {
     }
 
     private val shizuku = MutableStateFlow(prefs.getBoolean(SHIZUKU_ENABLED, false))
+    private val strict = MutableStateFlow(prefs.getBoolean(STRICT_FRESHNESS, false))
+    val strictFreshness: StateFlow<Boolean> = strict.asStateFlow()
+    fun setStrictFreshness(value: Boolean) {
+        strict.value = value
+        prefs.edit().putBoolean(STRICT_FRESHNESS, value).apply()
+    }
     val shizukuEnabled: StateFlow<Boolean> = shizuku.asStateFlow()
     fun setShizukuEnabled(value: Boolean) {
         shizuku.value = value
@@ -110,5 +116,6 @@ class AppPrefs(context: Context) {
         const val AGREED = "disclosure_agreed"
         const val SHOULD_RUN = "should_run"
         const val SHIZUKU_ENABLED = "shizuku_enabled"
+        const val STRICT_FRESHNESS = "strict_freshness"
     }
 }

@@ -14,15 +14,46 @@ import kotlinx.coroutines.flow.update
  */
 class CommandTrace(private val keep: Int = 30) {
     data class Entry(val command: String, val ok: Boolean, val code: String, val durationMs: Long, val atMs: Long,
-        val queueMs: Long = 0, val readMs: Long = 0, val imageMs: Long = 0, val uploadMs: Long = 0,
+        val queueMs: Long = 0, val readMs: Long = 0, val settleMs: Long = 0, val imageMs: Long = 0, val uploadMs: Long = 0,
         val steps: List<Long> = emptyList(), val captures: Int = 0, val encodes: Int = 0, val imageBytes: Int = 0,
         val source: String = "", val observations: Int = 0, val handoffs: Int = 0,
         val reused: Boolean = false, val recognitionMs: Long = 0)
+
+    data class Summary(
+        val count: Int,
+        val okCount: Int,
+        val p50Ms: Long,
+        val p95Ms: Long,
+        val readP50Ms: Long,
+        val settleP50Ms: Long,
+    )
 
     private val _entries = MutableStateFlow<List<Entry>>(emptyList())
     val entries: StateFlow<List<Entry>> = _entries.asStateFlow()
 
     fun note(entry: Entry) = _entries.update { (listOf(entry) + it).take(keep) }
+
+    fun summary(): Summary {
+        val list = _entries.value
+        if (list.isEmpty()) return Summary(0, 0, 0, 0, 0, 0)
+        val durations = list.map { it.durationMs }.sorted()
+        val reads = list.filter { it.readMs > 0 }.map { it.readMs }.sorted()
+        val settles = list.filter { it.settleMs > 0 }.map { it.settleMs }.sorted()
+        return Summary(
+            count = list.size,
+            okCount = list.count { it.ok },
+            p50Ms = percentile(durations, 50),
+            p95Ms = percentile(durations, 95),
+            readP50Ms = percentile(reads, 50),
+            settleP50Ms = percentile(settles, 50),
+        )
+    }
+
+    private fun percentile(sorted: List<Long>, p: Int): Long {
+        if (sorted.isEmpty()) return 0L
+        val idx = ((p / 100.0) * (sorted.size - 1)).toInt().coerceIn(0, sorted.lastIndex)
+        return sorted[idx]
+    }
 
     companion object {
         private val clauseEnd = Regex("[:(]|\\. ")

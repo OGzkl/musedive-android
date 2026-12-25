@@ -2,11 +2,7 @@
 
 ## CN.9.2 offline recognition
 
-Vosk Android 0.3.75 and vosk-model-small-cn-0.22 by Alpha Cephei, Apache License 2.0.
-https://github.com/alphacep/vosk-api and https://alphacephei.com/vosk/models
 Unmodified model ZIP SHA-256 3af8b0e7e0f835ae9d414ce5df580237a3cfb08d586c9fbbb0f7ff29ad5b14ba.
-JNA 5.18.1 by the JNA contributors, distributed here under the Apache 2.0 option.
-https://github.com/java-native-access/jna
 See LICENSE and the APK assets Apache-2.0.txt and third-party.txt.
 
 Created: 2026-12-16

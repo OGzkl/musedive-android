@@ -8,4 +8,5 @@ interface IShizukuScreenService {
     boolean injectTap(float xPx, float yPx, int durationMs) = 4;
     boolean injectSwipe(float fromXPx, float fromYPx, float toXPx, float toYPx, int durationMs, int dwellMs) = 5;
     boolean setTaskBoost(boolean enabled, IBinder owner) = 7;
+    boolean recoverAccessibility(String componentName) = 8;
 }

@@ -1,10 +1,10 @@
 # MuseHand for Android
 
-**CN.12.3 · versionCode 143** · [Changelog](CHANGELOG.md)
+**CN.12.4 · versionCode 144** · [Changelog](CHANGELOG.md)
 
 Tap the red-badged avatar to stop and pause control. Tap it again to allow new commands without replaying the interrupted task. During a task, the accessibility service requests key filtering to detect two Volume Down presses within 450 ms. Key events are not stored or consumed. System volume may change.
 
-首次从 GitHub 构建前，在项目根目录用 Python 3 运行 `python tools/prepare_vosk.py`。脚本从 Alpha Cephei 获取中文离线语音模型并校验 SHA-256。离线构建可预先将原版 `vosk-model-small-cn-0.22.zip` 放到 `app/src/main/assets/vosk-cn.zip`，再运行同一命令校验。
+Release APKs support ARM64 (arm64-v8a) only. Voice and text requests now go to Muse online. The offline Chinese speech model and local shortcuts have been removed. CN.12.4 uses a new release certificate. Before uninstalling an older debug build, make sure you can pair again. Uninstalling erases local data.
 
 [简体中文](README.md) · [日本語](README.ja.md)
 

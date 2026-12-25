@@ -17,8 +17,6 @@ import gg.neighbor.musedive.core.link.GadgetSession
 import gg.neighbor.musedive.core.link.VoiceTurn
 import gg.neighbor.musedive.cue.Tones
 import gg.neighbor.musedive.museDive
-import gg.neighbor.musedive.ui.navigateLocal
-import gg.neighbor.musedive.core.command.QuickFlow
 import gg.neighbor.musedive.a11y.PilotAccessibilityService
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
@@ -123,7 +121,6 @@ class TalkController(
         status.talk.value = TalkPhase.PREPARING
         if (!recorder.permitted()) return tell(R.string.talk_no_mic)
         val app = context.museDive
-        val foreground = status.appInFront.value
         val epoch = app.actionGate.generation
         fun valid() = id == turns.get() && !app.prefs.policy.value.paused && app.prefs.agreed.value &&
             epoch == app.actionGate.generation
@@ -137,23 +134,7 @@ class TalkController(
         status.talk.value = TalkPhase.SENDING
         status.heard.value = ""
         if (!valid()) return
-        if (foreground && status.appInFront.value && note.pcm.size <= 16000 * 7 &&
-            PilotAccessibilityService.current != null && !status.working.value) {
-            val began = SystemClock.elapsedRealtime()
-            val heard = OfflineChinese.decode(context, note.pcm)
-            val route = heard?.command()
-            if (!valid()) return
-            if (route != null) {
-                status.heard.value = heard.text
-                status.reply.value = "正在本机执行"
-                note.pcm.fill(0)
-                val result = withContext(Dispatchers.Main.immediate) {
-                    navigateLocal(context, route, "首页语音", SystemClock.elapsedRealtime() - began)
-                }
-                status.reply.value = if (result == QuickFlow.Result.OK) "已在本机核对目标页面" else "未确认完成，请检查目标页面"
-                return
-            }
-        }
+
         val live = withTimeoutOrNull(CONNECT_WAIT_MS) {
             while (session()?.isRegistered != true) delay(POLL_MS)
             session()

@@ -22,7 +22,10 @@ class MuseDiveApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Notifications.createChannels(this)
-        gg.neighbor.musedive.a11y.shizuku.ShizukuBridge.init(this, prefs)
+        val userManager = getSystemService(android.os.UserManager::class.java)
+        if (userManager == null || userManager.isUserUnlocked) {
+            gg.neighbor.musedive.a11y.shizuku.ShizukuBridge.init(this, prefs)
+        }
     }
 
     override fun onTrimMemory(level: Int) {
@@ -48,7 +51,6 @@ class AppStatus {
     }
 
     val link = MutableStateFlow<Link>(Link.Off)
-    val localTasks = MutableStateFlow(0)
     val talk = MutableStateFlow(TalkPhase.IDLE)
     val heard = MutableStateFlow("")
     val draft = MutableStateFlow("")

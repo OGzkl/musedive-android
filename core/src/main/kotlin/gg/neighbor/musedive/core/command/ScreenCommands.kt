@@ -22,6 +22,7 @@ internal class ScreenCommands(
     private val frames: VisualFrame,
     private val clock: Clock,
     private val history: DeltaHistory = DeltaHistory(clock),
+    private val trace: CommandTrace? = null,
     /** Stores a JPEG in the owner's Muse VM; returns its path there, or null. */
     private val upload: suspend (ByteArray) -> String?,
 ) {
@@ -174,6 +175,17 @@ internal class ScreenCommands(
             "paused" to JsonPrimitive(paused),
             "screen_width" to JsonPrimitive(size.x.roundToInt()),
             "screen_height" to JsonPrimitive(size.y.roundToInt()),
+            "metrics" to JsonObject(buildMap {
+                trace?.summary()?.let { m ->
+                    put("samples", JsonPrimitive(m.count))
+                    put("ok", JsonPrimitive(m.okCount))
+                    put("p50_ms", JsonPrimitive(m.p50Ms))
+                    put("p95_ms", JsonPrimitive(m.p95Ms))
+                    put("read_p50_ms", JsonPrimitive(m.readP50Ms))
+                    put("settle_p50_ms", JsonPrimitive(m.settleP50Ms))
+                }
+                for ((k, v) in phone.eventMetrics()) put("events_$k", JsonPrimitive(v))
+            }),
         )))
     }
 

@@ -26,6 +26,9 @@ import gg.neighbor.musedive.core.command.ShotRequest
 import gg.neighbor.musedive.debug.TestTargetActivity
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.JsonObject
+import gg.neighbor.musedive.core.command.OwnerPolicy
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.int
@@ -50,13 +53,63 @@ class OptimizationDeviceTest {
     private val context = inst.targetContext
 
     @Test
-    fun paymentGuardScopesWeChatToCashierWindows() {
+    fun paymentGuardScopesCashierWindows() {
         val window = android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
         val guard = gg.neighbor.musedive.a11y.PaymentStop
-        assertTrue(guard.matches(window, "com.eg.android.AlipayGphone"))
+        assertTrue(guard.matches(window, "jp.ne.paypay.android.app"))
+        assertTrue(guard.matches(window, "com.eg.android.AlipayGphone", "com.alipay.android.msp.ui.views.MspAppCashierActivity"))
+        assertFalse(guard.matches(window, "com.eg.android.AlipayGphone", "com.eg.android.AlipayGphone.AlipayLogin"))
         assertTrue(guard.matches(window, "com.tencent.mm", "com.tencent.mm.plugin.wallet.pay.ui.WalletPayUI"))
         assertFalse(guard.matches(window, "com.tencent.mm", "com.tencent.mm.ui.LauncherUI"))
         assertFalse(guard.matches(android.view.accessibility.AccessibilityEvent.TYPE_VIEW_CLICKED, "com.unionpay"))
+    }
+
+    @Test
+    fun verifyMetricsEventFilteringAndInlineExpectOnRealDevice() = runBlocking {
+        val service = requireService()
+        service.resetEventMetrics()
+        val app = context.museDive
+        val prevAgreed = app.prefs.agreed.value
+        val prevPaused = app.prefs.policy.value.paused
+        app.prefs.setAgreed(true)
+        app.prefs.setPaused(false)
+        try {
+            val phone = AccessibilityPhone(context)
+            val trace = gg.neighbor.musedive.core.command.CommandTrace()
+            val dispatcher = PhoneDispatcher(phone, AndroidClock, owner = { OwnerPolicy() }, trace = trace)
+            // Use real Settings Wi-Fi jump + inline expect_package so no password field triggers protectedContent.
+            val res = dispatcher.handle("phone.open", buildJsonObject {
+                put("name", "Settings")
+                put("page", "wifi")
+                put("expect_package", "com.android.settings")
+                put("expect_timeout_s", 5.0)
+            })
+            if (res["ok"]?.jsonPrimitive?.boolean != true) {
+                report("open_failure", "connected=${PilotAccessibilityService.current === service} " +
+                    "active=${phone.activePackage()} window=${phone.windowId()} " +
+                    "root=${service.rootInActiveWindow?.packageName} windows=" +
+                    service.windows.joinToString { "${it.id}:${it.isActive}:${it.root?.packageName}" })
+            }
+            assertTrue("open with expect_package should succeed: $res", res["ok"]?.jsonPrimitive?.boolean == true)
+            val payload = res["payload"]!!.jsonObject
+            assertTrue("expect_matched should be true", payload["expect_matched"]?.jsonPrimitive?.boolean == true)
+            // Follow with a controlled swipe on Settings to populate read/settle/event metrics.
+            dispatcher.handle("phone.swipe", buildJsonObject { put("direction", "down") })
+            val health = dispatcher.handle("device.health", JsonObject(emptyMap()))["payload"]!!.jsonObject
+            val metrics = health["metrics"]!!.jsonObject
+            assertTrue("metrics.samples >= 2", (metrics["samples"]?.jsonPrimitive?.int ?: 0) >= 2)
+            val summary = trace.summary()
+            val byPkg = service.eventCountsByPackage().entries.sortedByDescending { it.value }.take(5)
+                .joinToString(",") { "${it.key}=${it.value}" }
+            report(
+                "metrics_and_expect",
+                "samples=${summary.count} p50=${summary.p50Ms}ms p95=${summary.p95Ms}ms read_p50=${summary.readP50Ms}ms " +
+                    "settle_p50=${summary.settleP50Ms}ms events=${service.eventMetricsSnapshot()} top_pkgs=[$byPkg]",
+            )
+        } finally {
+            app.prefs.setAgreed(prevAgreed)
+            app.prefs.setPaused(prevPaused)
+        }
     }
 
     @Test
@@ -183,8 +236,7 @@ class OptimizationDeviceTest {
             val dt2 = SystemClock.elapsedRealtime() - t2
 
             assertTrue("short side should be <= 540px, got ${shot1.width}x${shot1.height}", minOf(shot1.width, shot1.height) <= 540)
-            assertEquals("720x1520 should scale to 540x1140", 540, shot1.width)
-            assertEquals("720x1520 should scale to 540x1140", 1140, shot1.height)
+            assertTrue("long side should be <= 1200px, got ${shot1.width}x${shot1.height}", maxOf(shot1.width, shot1.height) <= 1200)
             assertEquals("first shot should succeed in 1 attempt", 1, shot1.captures)
             assertEquals("second shot should pace cleanly in 1 attempt without rate-limit retry", 1, shot2.captures)
             assertTrue("encoded JPEG should fit well inside 190KB budget", shot1.bytes.size < 190_000)

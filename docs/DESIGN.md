@@ -26,8 +26,7 @@ Goals
 Non-goals (v1)
 - No ESP32 board, keyboard extension, AssistiveTouch calibration or screen-share startup: those exist on iOS only
   because iOS gives no direct control.
-- No on-device OCR. Apps without an accessibility tree (games, canvas-only views) are reached by screenshot and
-  coordinates only (see Risks).
+- Optional on-device Chinese OCR (ML Kit) for sparse/custom-rendered screens only; regular apps stay on the accessibility tree.
 - No operation of the lock screen: the phone must be unlocked for Muse to act.
 
 ## 2. Architecture
@@ -514,8 +513,7 @@ Deliberately not used: AppCompat, Hilt/Dagger, Retrofit, Room, Firebase or any a
 9. **Screenshots**: API 30+ only and rate-limited by the system; `phone.screen` degrades to texts.
 10. **Shared pairing**: reusing the iPhone's pairing file would make the two phones fight over one node; the app
     can only warn.
-11. **Tuned values** copied from iOS (settle 250 ms/2.5 s, speech level 700, quiet 1.2 s, WorkCue timings) need
-    re-measuring on Android.
+11. **Tuned values** now support three Android speed profiles (STABLE 250 ms, BALANCED 175 ms, FAST 125 ms) with structural-hash fast-path settle and CommandTrace p50/p95 telemetry exposed via device.health.
 12. **Assist trigger**: the digital-assistant setting may list only apps with a `VoiceInteractionService`
     (8.1); the other three triggers do not depend on it.
 13. **Toolchain**: `./gradlew` needs a JDK 17 or newer (`JAVA_HOME`, or `java` on `PATH`; README).

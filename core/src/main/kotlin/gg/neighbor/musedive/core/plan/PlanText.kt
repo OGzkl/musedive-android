@@ -41,7 +41,7 @@ object PlanText {
     private val LINE_BREAKS = setOf('\n', '\r', ';')
     private val STEP_NUMBER_MARKS = setOf('.', ')', ':')
 
-    private enum class Verb { HOME, OPEN, OPEN_PAGE, TAP, SEE, ENSURE, BACK, SCROLL, WAIT, TYPE, FILL, ENTER }
+    private enum class Verb { HOME, OPEN, OPEN_PAGE, TAP, SEE, ENSURE, BACK, SCROLL, SCROLL_UNTIL, WAIT, WAIT_UNTIL, TYPE, FILL, ENTER }
 
     private class Line(val number: Int, text: String) {
         val word: String
@@ -119,7 +119,9 @@ object PlanText {
                 Step.Ensure(pair[0], pair[1])
             }
             Verb.SCROLL -> Step.Scroll(direction(line))
+            Verb.SCROLL_UNTIL -> Step.ScrollUntil(alternatives(line))
             Verb.WAIT -> Step.Wait(seconds(line))
+            Verb.WAIT_UNTIL -> Step.WaitUntil(alternatives(line))
             Verb.TYPE -> Step.Type(typedText(line))
             Verb.FILL -> fillStep(line)
         }
@@ -209,7 +211,9 @@ object PlanText {
         is Step.Ensure -> written(Verb.ENSURE, "${step.control} -> ${step.goal}")
         Step.Back -> written(Verb.BACK)
         is Step.Scroll -> written(Verb.SCROLL, step.direction.name)
+        is Step.ScrollUntil -> written(Verb.SCROLL_UNTIL, listed(step.labels))
         is Step.Wait -> written(Verb.WAIT, decimal(step.seconds))
+        is Step.WaitUntil -> written(Verb.WAIT_UNTIL, listed(step.labels))
         // Always quoted: outer spaces, or a text that itself starts and ends with a quote, would not survive parse otherwise.
         is Step.Type -> written(Verb.TYPE, "\"${step.text}\"")
         is Step.Fill -> written(Verb.FILL, "${listed(step.labels)} -> \"${step.text}\"")

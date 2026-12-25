@@ -57,6 +57,10 @@ interface PhoneActions {
     /** Visual feedback only. Call after input guards, never for queueing or observation. */
     fun controlLight(active: Boolean, immediate: Boolean = false) {}
     val speed: ActionSpeed get() = ActionSpeed.STABLE
+    /** When true, reverts VisualFrame/tap freshness checks to strict event-timestamp equality. */
+    val strictFreshness: Boolean get() = false
+    /** Numeric-only accessibility event counters (never contains package names or screen text). */
+    fun eventMetrics(): Map<String, Long> = emptyMap()
     fun readiness(): Readiness
 
     /** Monotonic time of the latest window, content or scroll event: the settle wait watches it. */
@@ -69,6 +73,8 @@ interface PhoneActions {
 
     /** The app of the active window, without reading its content. */
     fun activePackage(): String?
+    /** Package-only verification. Never authorize capture or input with this weaker signal. */
+    fun foregroundMatches(pkg: String): Boolean = activePackage() == pkg
 
     /** The apps of every window on the screen (split screen, dialogs over an app), without reading their content. */
     fun visiblePackages(): Set<String>

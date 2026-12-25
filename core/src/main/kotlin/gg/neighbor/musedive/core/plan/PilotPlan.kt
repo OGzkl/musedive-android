@@ -21,6 +21,10 @@ data class PilotPlan(val steps: List<Step>) {
         data class See(val labels: List<String>) : Step()
         data object Back : Step()
         data class Scroll(val direction: Direction) : Step()
+        /** Scroll down until one of [labels] appears on screen (up to 8 scrolls, stops at end of list). */
+        data class ScrollUntil(val labels: List<String>) : Step()
+        /** Event-driven wait until one of [labels] appears on screen (replaces blind WAIT N). */
+        data class WaitUntil(val labels: List<String>) : Step()
         data class Wait(val seconds: Double) : Step()
         data class Type(val text: String) : Step()
         /** Tap [labels] to focus a field and immediately type [text] without an intermediate full settle. */

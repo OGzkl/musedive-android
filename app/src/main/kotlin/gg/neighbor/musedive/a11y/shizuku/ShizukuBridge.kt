@@ -218,6 +218,11 @@ object ShizukuBridge {
         if (remote != null) runCatching { remote.setTaskBoost(enabled, taskOwner) }
     }
 
+    fun recoverAccessibility(context: Context, prefs: AppPrefs, componentName: String): Boolean {
+        val remote = service(context, prefs) ?: return false
+        return runCatching { remote.recoverAccessibility(componentName) }.getOrDefault(false)
+    }
+
     fun disable(prefs: AppPrefs) {
         pendingEnable = false
         prefs.setShizukuEnabled(false)

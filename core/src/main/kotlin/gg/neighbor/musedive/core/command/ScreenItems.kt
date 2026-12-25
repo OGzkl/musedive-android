@@ -282,8 +282,23 @@ object ScreenItems {
 
 /** A fingerprint of what is on the screen, to tell whether an action changed it. */
 object TreeSignature {
+    private val volatileStandalone = Regex("""\d{1,2}:\d{2}(:\d{2})?|\d+(\.\d+)?\s*(%|s|ms|秒|KB/s|MB/s|B/s)""")
+
+    /** Folds standalone ticking clocks, countdowns, percentages and transfer rates without blurring labels like "Step 1". */
+    fun foldDynamic(text: String): String {
+        if (text.isEmpty() || !text.any { it in '0'..'9' }) return text
+        val trimmed = text.trim()
+        return if (volatileStandalone.matches(trimmed)) "<#>" else text
+    }
+
     fun of(snapshot: ScreenSnapshot): Int = snapshot.items.map {
         listOf(it.text, it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt(),
             it.checked, it.selected, it.focused)
+    }.hashCode() * 31 + (snapshot.packageName?.hashCode() ?: 0)
+
+    /** Layout + static semantics signature resilient to ticking clocks, video timers and progress counters. */
+    fun structural(snapshot: ScreenSnapshot): Int = snapshot.items.map {
+        listOf(foldDynamic(it.text), it.left.roundToInt(), it.top.roundToInt(), it.right.roundToInt(), it.bottom.roundToInt(),
+            it.checked, it.selected, it.focused, it.editable, it.clickable, it.role, it.row, it.column)
     }.hashCode() * 31 + (snapshot.packageName?.hashCode() ?: 0)
 }

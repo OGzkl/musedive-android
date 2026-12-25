@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [日本語](README.ja.md) · [指令参考](docs/API-REFERENCE.md) · [项目结构](docs/STRUCTURE.md)
 
-**CN.12.3**（`0.1.2-cn.12.3`，版本号 143） · [更新日志](CHANGELOG.md)
+**CN.12.4**（`0.1.2-cn.12.4`，版本号 144） · [更新日志](CHANGELOG.md)
 
 MuseHand 是基于 MuseDive 开发的 Android 中文版。它把你的手机连接到 Muse，让 Muse 在你授权后读取当前界面、点击控件、滑动页面、输入文字和打开应用。手机端通过 Android 无障碍服务执行操作，无需 ESP32。
 
@@ -22,13 +22,13 @@ MuseHand 是基于 MuseDive 开发的 Android 中文版。它把你的手机连�
 | 普通列表、按钮和输入框 | 通过无障碍服务获取文字、控件位置和可操作状态 |
 | 图片中的文字或自绘界面 | 按需截取画面，对指定区域进行文字识别（OCR） |
 | 没有文字标签的图标 | 使用轻量图标模型辅助判断。识别结果可能有误 |
-| 中文语音输入 | 使用 Vosk 中文模型进行本地语音识别。与 Muse 通信仍需联网 |
+| 中文语音输入 | 语音和文字请求均交由 Muse 在线处理，已移除离线中文模型 |
 
 当前配对和指令通道面向 Muse。要接入其他 AI，需自行适配连接、授权和指令协议，可从 [指令参考](docs/API-REFERENCE.md) 开始。
 
 ## 安装与首次使用
 
-最低支持 Android 8.0（API 26）。向 Muse 提供屏幕截图需要 Android 11 或更高版本，独立于输入法的文字输入方式需要 Android 13 或更高版本。
+正式 APK 仅适用于 ARM64（`arm64-v8a`）设备。最低支持 Android 8.0（API 26）。向 Muse 提供屏幕截图需要 Android 11 或更高版本，独立于输入法的文字输入方式需要 Android 13 或更高版本。
 
 1. 在 [Releases](https://github.com/OGzkl/MuseHand/releases) 查看是否有对应版本的 APK。若没有，请按下方说明从源码构建。安装前核对版本和发布者提供的校验值。
 2. 在手机上打开 APK，按提示允许该文件管理器安装应用。启动 MuseHand，阅读并确认屏幕数据使用说明。
@@ -36,7 +36,7 @@ MuseHand 是基于 MuseDive 开发的 Android 中文版。它把你的手机连�
 4. 按引导授予语音所需的麦克风权限和通知权限。若锁屏后经常断开，可将 MuseHand 的电池策略设为「不受限制」。
 5. 选择下方一种方式配对，确认连接的是自己的 Muse，然后启动服务。先用查询设置这类无需提交或付款的任务测试连接。
 
-**从 MuseDive 中文版升级**时，应用 ID 仍为 `gg.neighbor.musedive.cn`。覆盖安装需要签名一致。若签名不同，请先确认能够重新配对，卸载会清除本机数据。
+**从 MuseDive 中文版升级**时，应用 ID 仍为 `gg.neighbor.musedive.cn`。CN.12.4 首次启用独立正式签名，不能直接覆盖旧调试版。覆盖安装需要签名一致。若签名不同，请先确认能够重新配对，卸载会清除本机数据。
 
 ## 选择配对方式
 
@@ -58,16 +58,15 @@ MuseHand 是基于 MuseDive 开发的 Android 中文版。它把你的手机连�
 
 ## 从源码构建
 
-以下命令适用于 macOS 或 Linux。准备 Git、Python 3、JDK 17、Android SDK Platform 36、NDK `27.2.12479018` 和 Bash。设置 `ANDROID_HOME` 指向 SDK，或在项目根目录的 `local.properties` 中设置 `sdk.dir`。头像模块的主机测试还需要 C 编译器，详见[头像构建说明](avatar/README.md)。
+以下命令适用于 macOS 或 Linux。准备 Git、JDK 21、Android SDK Platform 36、NDK `27.2.12479018` 和 Bash。设置 `ANDROID_HOME` 指向 SDK，或在项目根目录的 `local.properties` 中设置 `sdk.dir`。头像模块的主机测试还需要 C 编译器，详见[头像构建说明](avatar/README.md)。
 
 ```bash
 git clone https://github.com/OGzkl/MuseHand.git
 cd MuseHand
-python3 tools/prepare_vosk.py
 ./gradlew :app:assembleDebug
 ```
 
-模型脚本会从 Alpha Cephei 下载约 44 MB 的中文语音模型并校验 SHA-256。若已有原版 `vosk-model-small-cn-0.22.zip`，请将其放在 `app/src/main/assets/vosk-cn.zip`，再运行同一脚本校验。首次构建还需联网获取 Gradle 依赖和头像模块源码。
+首次构建需联网获取 Gradle 依赖和头像模块源码。
 
 构建成功后，将 `app/build/outputs/apk/debug/app-debug.apk` 复制到手机安装，或连接已授权 USB 调试的设备执行以下命令。
 

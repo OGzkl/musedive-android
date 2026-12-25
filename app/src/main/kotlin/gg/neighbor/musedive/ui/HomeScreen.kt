@@ -1,7 +1,6 @@
 package gg.neighbor.musedive.ui
 
 import android.content.Intent
-import gg.neighbor.musedive.core.command.LocalRoute
 import kotlinx.coroutines.launch
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
@@ -72,7 +71,6 @@ fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, on
     val reply by app.status.reply.collectAsState()
     val portrait by app.pairing.portrait.face.collectAsState()
     val draft by app.status.draft.collectAsState()
-    val localScope = rememberCoroutineScope()
     val textInFlight by app.status.textInFlight.collectAsState()
     LaunchedEffect(setup.paired) { if (!setup.paired) app.status.draft.value = "" }
     val ready = running && setup.essentials && !policy.paused && !working &&
@@ -80,16 +78,9 @@ fun HomeScreen(setup: SetupState, onDetails: () -> Unit, onSetup: () -> Unit, on
     HomePanel(home, banner, { app.status.banner.value = null }, onDetails, resident = resident, portrait = portrait,
         textInFlight = textInFlight,
         taskAvatar = taskAvatar, toggleTaskAvatar = { app.prefs.setTaskAvatar(!taskAvatar) },
-        shortcuts = { QuickMenu(setup.agreed && setup.accessibility && !policy.paused && !working &&
-            !textInFlight && phase == gg.neighbor.musedive.core.cue.TalkPhase.IDLE) },
         composer = if (ready || textInFlight) ({
             MessageBar(draft, ready && !textInFlight, { app.status.draft.value = it }, {
-                val route = LocalRoute.parse(draft)
-                if (route != null && setup.accessibility) {
-                    if (app.status.draft.compareAndSet(draft, "")) localScope.launch {
-                        navigateLocal(context, route, "首页文字")
-                    }
-                } else if (MuseLinkService.instance?.talk?.sendText() != true)
+                if (MuseLinkService.instance?.talk?.sendText() != true)
                     android.widget.Toast.makeText(context, R.string.text_busy, android.widget.Toast.LENGTH_SHORT).show()
             }, if (setup.microphone) ({ TalkTrigger.press(context) }) else null)
         }) else null,

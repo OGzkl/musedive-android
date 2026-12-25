@@ -87,8 +87,8 @@ internal class ActionCommands(
         if (!raw.x.isFinite() || !raw.y.isFinite()) return fail("invalid coordinates")
         if (raw.x < 0 || raw.y < 0 || raw.x >= snap.width || raw.y >= snap.height) return fail("outside display")
         val goal = raw
-        if (target != null && (!target.enabled || (target.windowId != null && target.windowId != window) ||
-                (target.app != null && target.app != snap.packageName))) return fail("inactive target")
+        if (target != null && !TargetResolver.isTargetValid(target, snap, phone.activePackage(), window, allowPassword = true))
+            return fail("inactive target")
         val longMs = p.int("long_press_ms")
         val kind = when {
             longMs != null && longMs >= 100 -> TapKind.Long(longMs.coerceAtMost(2000))
@@ -98,7 +98,7 @@ internal class ActionCommands(
         val fixedMs = p.number("wait_s")?.coerceIn(0.1, 5.0)?.let { (it * 1000).toLong() }
         val before = TreeSignature.of(snap)
         val start = clock.nowMs()
-        if (window < 0 || window != phone.windowId() || event != phone.lastEventMs() ||
+        if (window < 0 || window != phone.windowId() || (phone.strictFreshness && event != phone.lastEventMs()) ||
             rotation != phone.rotation() || snap.packageName != phone.activePackage() ||
             owner().paused || owner().blocksAny(phone.visiblePackages())) return fail("screen changed before tap")
         val beforeFocus = if (focus) phone.focusedField() else null
@@ -113,16 +113,11 @@ internal class ActionCommands(
             "via" to JsonPrimitive(via),
         )
         if (focus) {
-            if (beforeFocus == null) {
-                waitUntil(FOCUS_TAP_WAIT_MS) { phone.focusedField() != null }
-            } else {
-                waitUntil(minOf(phone.speed.quietMs, FOCUS_SWITCH_WAIT_MS)) {
-                    phone.inputEpoch() != beforeInputEpoch || phone.focusedField()?.ref != beforeFocus.ref
-                }
-            }
+            val limit = if (beforeFocus == null) FOCUS_TAP_WAIT_MS else minOf(phone.speed.quietMs, FOCUS_SWITCH_WAIT_MS)
+            TargetResolver.awaitFocusArrival(phone, clock, beforeFocus, beforeInputEpoch, limit)
             return LinkResult.ok(JsonObject(fields))
         }
-        return results.finish(start, before, fields, fixedMs)
+        return results.finish(start, before, fields, fixedMs, expect = Expectation.from(p))
     }
 
     suspend fun key(p: Params): JsonObject {
@@ -136,7 +131,7 @@ internal class ActionCommands(
             KeyAction.Enter -> phone.focusedField()?.let { phone.enter(it) }
             else -> phone.key(action, phone.focusedField())
         } ?: return fail("key failed: $name is not available on this screen (is a text field focused?)")
-        return results.finish(start, before, mapOf("key" to JsonPrimitive(name), "via" to JsonPrimitive(via)))
+        return results.finish(start, before, mapOf("key" to JsonPrimitive(name), "via" to JsonPrimitive(via)), expect = Expectation.from(p))
     }
 
     suspend fun swipe(p: Params): JsonObject {
@@ -159,14 +154,14 @@ internal class ActionCommands(
         if (!phone.swipe(from.x, from.y, to.x, to.y, SwipeGeometry.durationMs(p.int("speed")), p.flag("fling") == true)) {
             return fail("swipe failed: the gesture could not be delivered")
         }
-        return results.finish(start, before)
+        return results.finish(start, before, expect = Expectation.from(p))
     }
 
-    suspend fun back(): JsonObject {
+    suspend fun back(p: Params = Params(JsonObject(emptyMap()))): JsonObject {
         val before = results.signature()
         val start = clock.nowMs()
         if (!phone.global(GlobalAction.BACK)) return fail("back failed: Android refused the Back action")
-        return results.finish(start, before)
+        return results.finish(start, before, expect = Expectation.from(p))
     }
 
     suspend fun home(): JsonObject {
@@ -193,7 +188,7 @@ internal class ActionCommands(
             if (systemPage.pkg in owner().blockedPackages) return fail(BLOCKED)
             val before = results.signature()
             val start = clock.nowMs()
-            if (phone.openPage(systemPage) && waitUntil(OPEN_WAIT_MS) { phone.activePackage() == systemPage.pkg }) {
+            if (phone.openPage(systemPage) && waitUntil(OPEN_WAIT_MS) { phone.foregroundMatches(systemPage.pkg) }) {
                 val fields = mapOf<String, JsonElement>(
                     "opened" to JsonPrimitive(systemPage.wire),
                     "package" to JsonPrimitive(systemPage.pkg),
@@ -202,7 +197,7 @@ internal class ActionCommands(
                     "outcome" to JsonPrimitive("verified"),
                     "reason" to JsonPrimitive("ok"),
                 )
-                return results.finish(start, before, fields, verified = true)
+                return results.finish(start, before, fields, verified = true, expect = Expectation.from(p))
             }
             if (explicitPage != null || name == null) return fail("could not open ${systemPage.wire}: appNotOpened")
         }
@@ -223,7 +218,7 @@ internal class ActionCommands(
             "outcome" to JsonPrimitive("verified"),
             "reason" to JsonPrimitive("ok"),
         )
-        return results.finish(start, before, fields, verified = true)
+        return results.finish(start, before, fields, verified = true, expect = Expectation.from(p))
     }
 
     private suspend fun waitUntil(ms: Long, test: suspend () -> Boolean): Boolean {

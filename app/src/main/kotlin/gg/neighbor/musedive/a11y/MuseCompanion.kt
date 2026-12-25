@@ -54,8 +54,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
         })
         val visibility = combine(app.prefs.agreed, app.pairing.paired, MuseLinkService.running,
             app.status.appInFront, screen) { _, _, _, _, _ -> Unit }
-        val control = combine(app.prefs.policy, app.prefs.showTaskAvatar, app.status.localTasks,
-            app.status.working) { _, _, _, _ -> Unit }
+        val control = combine(app.prefs.policy, app.prefs.showTaskAvatar, app.status.working) { _, _, _ -> Unit }
         scope.launch {
             combine(visibility, control, app.prefs.showAvatar, app.status.talk) { _, _, _, _ -> Unit }
                 .collect { refresh() }
@@ -85,7 +84,7 @@ internal class MuseCompanion(private val service: PilotAccessibilityService) : V
     private var menu: AlertDialog? = null
     private var cooldown: Job? = null
     private val shortcut = VolumeShortcut()
-    private val busy get() = app.status.working.value || app.status.localTasks.value > 0
+    private val busy get() = app.status.working.value
     internal val ownerTouching get() = touching
     private var filtering = false
 

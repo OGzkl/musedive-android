@@ -38,7 +38,12 @@ class ShotRequest(val quality: Double, val budget: Int, val vision: VisionReques
 internal class VisualFrame(private val phone: PhoneActions, private val clock: Clock,
     private val gate: CommandGate, private val owner: () -> OwnerPolicy) {
     data class State(val pkg: String, val window: Int, val rotation: Int, val width: Double, val height: Double,
-        val tree: Int, val keyboard: Boolean, val visible: Set<String>, val generation: Long, val event: Long)
+        val tree: Int, val structural: Int, val keyboard: Boolean, val visible: Set<String>, val generation: Long, val event: Long) {
+        fun sameStructure(other: State?): Boolean = other != null &&
+            pkg == other.pkg && window == other.window && rotation == other.rotation &&
+            width == other.width && height == other.height && structural == other.structural &&
+            keyboard == other.keyboard && visible == other.visible && generation == other.generation
+    }
     private data class Frame(val id: String, val state: State, val at: Long, val width: Int, val height: Int, val crop: ScreenItem?)
     private var current: Frame? = null
 
@@ -57,28 +62,39 @@ internal class VisualFrame(private val phone: PhoneActions, private val clock: C
     fun claim(id: String?, snap: ScreenSnapshot): Boolean {
         val old = observation ?: return false
         clear()
-        return id == old.id && clock.nowMs() - old.at in 0L..10_000L &&
-            state(snap) == old.state && snap.items.map { it.copy(ref = null) } == old.items
+        if (id != old.id || clock.nowMs() - old.at !in 0L..10_000L) return false
+        val nowState = state(snap) ?: return false
+        if (phone.strictFreshness) {
+            return nowState == old.state && snap.items.map { it.copy(ref = null) } == old.items
+        }
+        return old.state.sameStructure(nowState) && sameStructuralItems(old.items, snap.items)
     }
     fun clear() { current = null; observation = null }
-    fun stillCurrent(snap: ScreenSnapshot?) = snap != null && current != null && current?.state == state(snap)
+    fun stillCurrent(snap: ScreenSnapshot?): Boolean {
+        val cur = current ?: return false
+        val nowState = snap?.let(::state) ?: return false
+        return if (phone.strictFreshness) cur.state == nowState else cur.state.sameStructure(nowState)
+    }
     fun stillValid(): Boolean = current?.state?.let(::valid) == true
-    fun cachedSignature(): Int? = observation?.state?.takeIf(::valid)?.tree ?: current?.state?.takeIf(::valid)?.tree
+    /** Cached pre-action signature requires zero intervening events so `screen_changed` stays exact. */
+    fun cachedSignature(): Int? =
+        observation?.state?.takeIf { valid(it, strict = true) }?.tree
+            ?: current?.state?.takeIf { valid(it, strict = true) }?.tree
 
     fun state(s: ScreenSnapshot): State? {
         val pkg = s.packageName ?: return null
         if (s.incomplete || s.protectedContent || ScreenItems.protected(s.items) || s.width <= 0 || s.height <= 0) return null
         val state = State(pkg, phone.windowId(), phone.rotation(), s.width, s.height, TreeSignature.of(s),
-            s.keyboardVisible, s.visiblePackages.toSet(), gate.generation, phone.lastEventMs())
+            TreeSignature.structural(s), s.keyboardVisible, s.visiblePackages.toSet(), gate.generation, phone.lastEventMs())
         return state.takeIf { valid(it) }
     }
 
-    fun valid(s: State): Boolean {
+    fun valid(s: State, strict: Boolean = phone.strictFreshness): Boolean {
         val policy = owner()
         return !policy.paused && phone.readiness().accessibility && s.generation == gate.generation &&
             s.pkg !in policy.blockedPackages && s.pkg == phone.activePackage() &&
             s.window >= 0 && s.window == phone.windowId() && s.rotation in 0..3 && s.rotation == phone.rotation() &&
-            s.event == phone.lastEventMs() && !policy.blocksAny(s.visible) && phone.visiblePackages() == s.visible
+            (!strict || s.event == phone.lastEventMs()) && !policy.blocksAny(s.visible) && phone.visiblePackages() == s.visible
     }
 
     fun publish(s: State, at: Long, shot: Screenshot.Frame, out: MutableMap<String, JsonElement>, crop: ScreenItem? = null) {
@@ -95,11 +111,29 @@ internal class VisualFrame(private val phone: PhoneActions, private val clock: C
         val f = current ?: return null
         if (f.id != p.string("frame_id")) return null
         clear()
-        if (clock.nowMs() - f.at !in 0L..10_000L || state(snap) != f.state) return null
+        val nowState = state(snap) ?: return null
+        val stateOk = if (phone.strictFreshness) nowState == f.state else f.state.sameStructure(nowState)
+        if (clock.nowMs() - f.at !in 0L..10_000L || !stateOk) return null
         val x = p.number("image_x") ?: return null
         val y = p.number("image_y") ?: return null
         if (!x.isFinite() || !y.isFinite() || x < 0 || y < 0 || x >= f.width || y >= f.height) return null
         f.crop?.let { return Point(it.left + x * it.width / f.width, it.top + y * it.height / f.height) }
         return Point(x * snap.width / f.width, y * snap.height / f.height)
+    }
+
+    private fun sameStructuralItems(old: List<ScreenItem>, current: List<ScreenItem>): Boolean {
+        if (old.size != current.size) return false
+        for (i in old.indices) {
+            val a = old[i]
+            val b = current[i]
+            if (a.left != b.left || a.top != b.top || a.right != b.right || a.bottom != b.bottom ||
+                a.row != b.row || a.column != b.column || a.windowId != b.windowId || a.app != b.app ||
+                a.role != b.role || a.resourceId != b.resourceId || a.within != b.within || a.listKey != b.listKey ||
+                a.clickable != b.clickable || a.editable != b.editable || a.enabled != b.enabled ||
+                a.password != b.password || TreeSignature.foldDynamic(a.text) != TreeSignature.foldDynamic(b.text)) {
+                return false
+            }
+        }
+        return true
     }
 }

@@ -20,4 +20,7 @@
     <string name="shizuku_denied">Shizuku の権限が拒否されました。オフのまま維持されます。</string>
     <string name="task_no_animation">タスク中はシステムアニメーションを無効にする</string>
     <string name="task_no_keyboard">タスク中はソフトキーボードを非表示にする</string>
+    <string name="timing_parts">待機 %1$d · 読取 %2$d · 画像 %3$d · 送信 %4$d · その他 %5$d ms</string>
+    <string name="timing_steps">各手順 (ms、合計に含む) %1$s</string>
+    <string name="image_stats">撮影 %1$d 回 · 圧縮 %2$d 回 · %3$d バイト</string>
 </resources>

@@ -36,8 +36,17 @@ class ComplexScreenTest {
         assertTrue(paused)
         assertTrue("human_required" in result.toString())
         assertFalse("确认转账" in result.toString())
+        // Regular WeChat chat screen is allowed (page-level policy), while password managers still hand off whole-app.
         paused = false
         phone.pkg = "com.tencent.mm"
+        phone.show("通讯录" to (100.0 to 140.0))
+        val wxOk = dispatcher.handle("phone.screen", JsonObject(emptyMap()))
+        assertFalse(paused)
+        assertTrue(wxOk["ok"]!!.jsonPrimitive.boolean)
+
+        paused = false
+        phone.shotsAsked.clear()
+        phone.pkg = "com.onepassword.android"
         dispatcher.handle("camera.capture", JsonObject(emptyMap()))
         assertTrue(paused)
         assertTrue(phone.shotsAsked.isEmpty())

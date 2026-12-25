@@ -113,6 +113,22 @@ class MuseLinkService : Service() {
             }
         }
         scope.launch {
+            var wasConnected = gg.neighbor.musedive.a11y.PilotAccessibilityService.connected.value
+            var lastRecoverMs = 0L
+            gg.neighbor.musedive.a11y.PilotAccessibilityService.connected.collect { online ->
+                if (wasConnected && !online && app.prefs.shouldRun && !app.prefs.policy.value.paused &&
+                    !gg.neighbor.musedive.a11y.PilotAccessibilityService.stoppedByPayment) {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - lastRecoverMs >= 30_000L) {
+                        lastRecoverMs = now
+                        val component = "$packageName/${gg.neighbor.musedive.a11y.PilotAccessibilityService::class.java.name}"
+                        gg.neighbor.musedive.a11y.shizuku.ShizukuBridge.recoverAccessibility(this@MuseLinkService, app.prefs, component)
+                    }
+                }
+                wasConnected = online
+            }
+        }
+        scope.launch {
             while (isActive) {
                 work.tick()
                 delay(TICK_MS)

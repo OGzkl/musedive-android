@@ -96,7 +96,21 @@ private fun ScanPairing(busy: Boolean, setBusy: (Boolean) -> Unit, onBack: () ->
         PairKey(stringResource(R.string.next), onBack, fill = Signal.hero)
         return
     }
+    val hasGms = remember(context) {
+        runCatching { context.packageManager.getPackageInfo("com.google.android.gms", 0) }.isSuccess
+    }
+    if (!hasGms) {
+        Text(
+            "当前设备未安装 Google Play 服务，无法使用内置扫码。请返回上一步选择“导入配对文件”或电脑 USB 中继完成配对。",
+            style = MuseType.note,
+            modifier = Modifier.padding(top = Space.m),
+        )
+    }
     PairKey(stringResource(R.string.qr_scan), {
+        if (!hasGms) {
+            message = "缺少 Google Play 服务，请改用“导入配对文件”或电脑 USB 中继配对。"
+            return@PairKey
+        }
         setBusy(true)
         message = null
         try {

@@ -46,7 +46,7 @@ object AppMatcher {
         val sorted = apps.sortedWith(compareBy({ it.label }, { it.packageName }))
         sorted.firstOrNull { ScreenText.fold(it.label) == wanted }?.let { return Result.Found(it) }
         sorted.firstOrNull { it.packageName.equals(name.trim(), ignoreCase = true) }?.let { return Result.Found(it) }
-        LocalRoute.alias(wanted)?.let { pkg ->
+        aliases[wanted]?.let { pkg ->
             return sorted.firstOrNull { it.packageName == pkg }?.let { Result.Found(it) }
                 ?: Result.NotFound(emptyList())
         }
@@ -57,6 +57,22 @@ object AppMatcher {
     }
 
     const val MAX_SUGGESTIONS = 5
+
+    private val aliases = mapOf(
+        "微信" to "com.tencent.mm", "wx" to "com.tencent.mm", "wechat" to "com.tencent.mm",
+        "weixin" to "com.tencent.mm", "qq" to "com.tencent.mobileqq", "扣扣" to "com.tencent.mobileqq",
+        "b站" to "tv.danmaku.bili", "哔哩哔哩" to "tv.danmaku.bili", "bilibili" to "tv.danmaku.bili",
+        "高德" to "com.autonavi.minimap", "高德地图" to "com.autonavi.minimap",
+        "抖音" to "com.ss.android.ugc.aweme", "小红书" to "com.xingin.xhs",
+        "淘宝" to "com.taobao.taobao", "京东" to "com.jingdong.app.mall",
+        "系统设置" to "com.android.settings", "设置" to "com.android.settings",
+        "谷歌浏览器" to "com.android.chrome", "chrome" to "com.android.chrome",
+        "企业微信" to "com.tencent.wework", "钉钉" to "com.alibaba.android.rimet",
+        "百度地图" to "com.baidu.BaiduMap", "腾讯地图" to "com.tencent.map",
+        "美团" to "com.sankuai.meituan", "网易云音乐" to "com.netease.cloudmusic",
+        "微博" to "com.sina.weibo", "知乎" to "com.zhihu.android",
+        "拼多多" to "com.xunmeng.pinduoduo", "支付宝" to "com.eg.android.AlipayGphone",
+    )
 
     private fun closest(apps: List<LauncherApp>, wanted: String): List<String> =
         apps.map { it.label }.distinct()

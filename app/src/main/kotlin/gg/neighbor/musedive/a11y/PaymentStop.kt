@@ -11,17 +11,28 @@ import gg.neighbor.musedive.ui.SettingsLinks
 
 internal object PaymentStop {
     const val ID = 4
-    private val packages = setOf(
-        "jp.ne.paypay.android.app", "com.eg.android.AlipayGphone", "com.unionpay",
-        "com.icbc", "com.chinamworld.main", "com.bankcomm.Bankcomm", "cmb.pb",
+    /** Apps that refuse to launch while any accessibility service is active. */
+    private val strictDisablePackages = setOf("jp.ne.paypay.android.app")
+
+    private val wechatPayActivityHints = listOf(
+        ".wallet_core.", ".wxpay.", ".WalletPayUI", ".WalletCheckPwdUI", ".WalletLqtSaveFetchUI",
+    )
+    private val alipayCashierHints = listOf(
+        "PayPwd", "Cashier", "MspApp", "FlyBirdWindow", "MiniPay", "PaymentActivity",
     )
 
-    fun matches(type: Int, name: CharSequence?, activity: CharSequence? = null) =
-        type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && name != null && (
-            name.toString() in packages || (name.toString() == "com.tencent.mm" &&
-                activity?.toString()?.let { it.contains(".wallet.") || it.contains(".wallet_core.") ||
-                    it.contains(".wxpay.") || it.endsWith(".WalletPayUI") } == true)
-            )
+    fun matches(type: Int, name: CharSequence?, activity: CharSequence? = null): Boolean {
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || name == null) return false
+        val pkg = name.toString()
+        if (pkg in strictDisablePackages) return true
+        val cls = activity?.toString().orEmpty()
+        if (cls.isEmpty()) return false
+        return when (pkg) {
+            "com.tencent.mm" -> wechatPayActivityHints.any { cls.contains(it, ignoreCase = true) }
+            "com.eg.android.AlipayGphone" -> alipayCashierHints.any { cls.contains(it, ignoreCase = true) }
+            else -> false
+        }
+    }
 
     fun remind(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)

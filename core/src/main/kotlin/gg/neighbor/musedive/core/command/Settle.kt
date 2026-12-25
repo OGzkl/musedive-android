@@ -9,8 +9,8 @@ enum class ActionSpeed(val firstMs: Long, val quietMs: Long, val pollMs: Long) {
 
 /**
  * When the screen is still enough to read after an action, from the time of the latest accessibility event.
- * Under continuous noisy events (blinking cursors, loaders, animations), falls back to structural-hash
- * stability detection before hitting [CAP_MS].
+ * Uses structural-hash stability detection (ignoring ticking clocks/counters via [TreeSignature.structural])
+ * to converge early under continuous animations or noisy updates.
  */
 object Settle {
     enum class Decision { WAITING, SETTLED, CAPPED }
@@ -23,6 +23,7 @@ object Settle {
     const val CAP_MS = 2_500L
     const val POLL_MS = 50L
     private const val STRUCTURAL_PROBE_START_MS = 450L
+    private const val FAST_PROBE_START_MS = 120L
 
     fun decision(actionMs: Long, latestMs: Long, nowMs: Long, verified: Boolean = false,
                  speed: ActionSpeed = ActionSpeed.STABLE): Decision {
@@ -33,9 +34,17 @@ object Settle {
     }
 
     /** Waits until the screen settles or the cap passes; true when it settled. */
-    suspend fun waitForQuiet(phone: PhoneActions, clock: Clock, actionMs: Long, verified: Boolean = false): Boolean {
+    suspend fun waitForQuiet(
+        phone: PhoneActions,
+        clock: Clock,
+        actionMs: Long,
+        verified: Boolean = false,
+        beforeStructural: Int? = null,
+    ): Boolean {
         val speed = phone.speed
-        val probeThreshold = maxOf(STRUCTURAL_PROBE_START_MS, speed.quietMs * 2)
+        val fastPath = speed != ActionSpeed.STABLE
+        val probeStart = if (fastPath) maxOf(FAST_PROBE_START_MS, speed.quietMs) else maxOf(STRUCTURAL_PROBE_START_MS, speed.quietMs * 2)
+        val probeGap = if (fastPath) minOf(speed.quietMs, 100L) else speed.quietMs
         var stableKey: Triple<String?, Int, Int>? = null
         var lastProbeMs: Long? = null
         while (true) {
@@ -45,12 +54,15 @@ object Settle {
                 Decision.SETTLED -> return true
                 Decision.CAPPED -> return false
                 Decision.WAITING -> {
-                    if (latest > actionMs && now - actionMs >= probeThreshold && (lastProbeMs == null || now - lastProbeMs >= speed.quietMs)) {
+                    if (latest > actionMs && now - actionMs >= probeStart && (lastProbeMs == null || now - lastProbeMs >= probeGap)) {
                         val snap = phone.snapshot()
                         lastProbeMs = clock.nowMs()
                         if (snap != null && !snap.incomplete && snap.items.isNotEmpty()) {
-                            val key = Triple(snap.packageName, phone.windowId(), TreeSignature.of(snap))
-                            if (key == stableKey) return true
+                            val sig = TreeSignature.structural(snap)
+                            val key = Triple(snap.packageName, phone.windowId(), sig)
+                            if (key == stableKey && (!fastPath || beforeStructural == null || sig != beforeStructural)) {
+                                return true
+                            }
                             stableKey = key
                         } else {
                             stableKey = null

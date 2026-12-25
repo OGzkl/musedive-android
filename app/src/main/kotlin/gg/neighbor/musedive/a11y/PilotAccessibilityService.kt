@@ -7,6 +7,9 @@ import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.os.SystemClock
+import android.provider.Settings
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityWindowInfo
 import gg.neighbor.musedive.link.MuseLinkService
@@ -38,11 +41,49 @@ class PilotAccessibilityService : AccessibilityService() {
     @Volatile var lastEventMs: Long = 0
         private set
     @Volatile private var windowState: WindowState? = null
+    @Volatile private var cachedImePackage: String? = null
+    private val totalEvents = AtomicLong(0L)
+    private val ignoredEvents = AtomicLong(0L)
+    private val systemUiEvents = AtomicLong(0L)
+    private val eventCounts = ConcurrentHashMap<String, AtomicLong>()
+
+    internal fun eventMetricsSnapshot(): Map<String, Long> = mapOf(
+        "total" to totalEvents.get(),
+        "ignored" to ignoredEvents.get(),
+        "systemui" to systemUiEvents.get(),
+    )
+
+    internal fun eventCountsByPackage(): Map<String, Long> =
+        eventCounts.entries.associate { it.key to it.value.get() }
+
+    internal fun resetEventMetrics() {
+        totalEvents.set(0L)
+        ignoredEvents.set(0L)
+        systemUiEvents.set(0L)
+        eventCounts.clear()
+    }
+
+    private fun currentImePackage(): String? = cachedImePackage ?: runCatching {
+        Settings.Secure.getString(contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)
+            ?.substringBefore('/')
+            ?.takeIf { it.isNotBlank() }
+    }.getOrNull()?.also { cachedImePackage = it }
 
     private val buttonCallback = object : AccessibilityButtonController.AccessibilityButtonCallback() {
         override fun onClicked(controller: AccessibilityButtonController) {
             TalkTrigger.press(this@PilotAccessibilityService)
         }
+    }
+
+    private data class WindowHint(val id: Int, val pkg: String, val at: Long)
+    @Volatile private var windowHint: WindowHint? = null
+
+    internal fun foregroundMatches(pkg: String): Boolean {
+        cachedWindowState().activePackage?.let { return it == pkg }
+        // Some Settings panels expose a window event but no readable accessibility root.
+        val hint = windowHint ?: return false
+        if (hint.pkg != pkg || SystemClock.uptimeMillis() - hint.at !in 0L..8_000L) return false
+        return windows.any { it.id == hint.id && it.isActive && it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
     }
 
     internal fun cachedWindowState(): WindowState {
@@ -98,6 +139,7 @@ class PilotAccessibilityService : AccessibilityService() {
         PaymentStop.dismiss(this)
         windowState = null
         current = this
+        stoppedByPayment = false
         connected.value = true
         companionFace?.stop()
         companionFace = MuseCompanion(this).also { it.start() }
@@ -121,19 +163,39 @@ class PilotAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val type = event?.eventType ?: return
+        val pkg = event.packageName?.toString()
+        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.windowId >= 0 && pkg != null) {
+            windowHint = WindowHint(event.windowId, pkg, event.eventTime)
+        }
+        totalEvents.incrementAndGet()
+        if (pkg != null) eventCounts.computeIfAbsent(pkg) { AtomicLong(0L) }.incrementAndGet()
+        val isSystemUi = pkg == SYSTEM_UI_PACKAGE
+        if (isSystemUi) systemUiEvents.incrementAndGet()
         if (type == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) touchEpoch++
         if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED ||
             type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) inputEpoch++
-        if (type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) windowState = null
-        val isSelf = event.packageName?.toString() == packageName
-        if (!isSelf) {
+        val isWindowTransition = type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+        val priorState = windowState
+        if (isWindowTransition) {
+            windowState = null
+            cachedImePackage = null
+        }
+        val isSelf = pkg == packageName
+        val isImeNoise = !isWindowTransition && pkg != null && pkg == currentImePackage()
+        val isSystemUiNoise = isSystemUi && !isWindowTransition
+        val isUnrelatedBackground = !isWindowTransition && pkg != null &&
+            priorState != null && priorState.visiblePackages.isNotEmpty() && pkg !in priorState.visiblePackages
+        if (isSelf || isImeNoise || isSystemUiNoise || isUnrelatedBackground) {
+            ignoredEvents.incrementAndGet()
+        } else {
             val now = SystemClock.uptimeMillis()
             lastEventMs = now
             changes.value = now
         }
         if (current !== this || !PaymentStop.matches(type, event.packageName, event.className)) return
         // Preserve shouldRun so the owner can restart the link by re-enabling accessibility.
+        stoppedByPayment = true
         disableSelf()
         clear()
         stopService(Intent(this, MuseLinkService::class.java))
@@ -171,7 +233,9 @@ class PilotAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val WINDOW_CACHE_TTL_MS = 500L
+        private const val SYSTEM_UI_PACKAGE = "com.android.systemui"
         internal val connected = kotlinx.coroutines.flow.MutableStateFlow(false)
+        @Volatile internal var stoppedByPayment = false
         /** The connected service, or null while the owner has it turned off. */
         @Volatile var current: PilotAccessibilityService? = null
             private set

@@ -20,9 +20,37 @@ data class OwnerPolicy(val paused: Boolean = false, val blockedPackages: Set<Str
     }
 }
 
+/** Optional post-action assertion evaluated on-device to eliminate an extra round-trip verification turn. */
+internal data class Expectation(
+    val text: String? = null,
+    val gone: String? = null,
+    val pkg: String? = null,
+    val timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+) {
+    fun isEmpty(): Boolean = text == null && gone == null && pkg == null
+
+    companion object {
+        const val DEFAULT_TIMEOUT_MS = 3_000L
+        private const val MIN_TIMEOUT_MS = 500L
+        private const val MAX_TIMEOUT_MS = 10_000L
+
+        fun from(p: Params): Expectation? {
+            val text = p.string("expect_text")?.trim()?.ifEmpty { null }
+            val gone = p.string("expect_gone")?.trim()?.ifEmpty { null }
+            val pkg = p.string("expect_package")?.trim()?.ifEmpty { null }
+            if (text == null && gone == null && pkg == null) return null
+            val timeoutMs = p.number("expect_timeout_s")?.takeIf { it.isFinite() }
+                ?.let { (it * 1000.0).toLong().coerceIn(MIN_TIMEOUT_MS, MAX_TIMEOUT_MS) }
+                ?: DEFAULT_TIMEOUT_MS
+            return Expectation(text, gone, pkg, timeoutMs)
+        }
+    }
+}
+
 /**
- * The end of every action, as the iPhone's `actionResult`: wait for the screen to settle, then return its texts,
- * `settled`, a reusable `observation_id` and, when known, `screen_changed`. A screen of a blocked app is never read.
+ * The end of every action, as the iPhone's `actionResult`: wait for the screen to settle (or an inline [Expectation]
+ * to match), then return its texts, `settled`, a reusable `observation_id` and, when known, `screen_changed`.
+ * A screen of a blocked app is never read.
  */
 internal class ActionResults(
     private val phone: PhoneActions,
@@ -30,6 +58,7 @@ internal class ActionResults(
     private val owner: () -> OwnerPolicy,
     private val frames: VisualFrame? = null,
     private val history: DeltaHistory? = null,
+    private val onSettle: (Long) -> Unit = {},
 ) {
     /** The screen as Muse may see it: nothing of an app the owner blocked. */
     suspend fun readable(): ScreenSnapshot? = phone.snapshot()?.let(owner()::readable)?.let { snap ->
@@ -49,15 +78,34 @@ internal class ActionResults(
         fixedMs: Long? = null,
         verified: Boolean = false,
         error: String? = null,
+        expect: Expectation? = null,
     ): JsonObject {
-        val settled = if (fixedMs != null) {
-            clock.sleep(fixedMs)
-            clock.nowMs() - phone.lastEventMs() >= Settle.QUIET_MS
-        } else {
-            Settle.waitForQuiet(phone, clock, startMs, verified)
-        }
-        val snap = readable()
         val payload = LinkedHashMap(fields)
+        val settleStart = clock.nowMs()
+        val settled: Boolean
+        val snap: ScreenSnapshot?
+        if (expect != null && !expect.isEmpty() && error == null) {
+            val outcome = awaitExpectation(expect)
+            payload["expect_matched"] = JsonPrimitive(outcome.matched)
+            if (outcome.matched) {
+                settled = Settle.waitForQuiet(phone, clock, startMs, verified = true)
+                snap = outcome.snapshot?.takeIf { phone.activePackage() == it.packageName && phone.lastEventMs() <= outcome.atMs }
+                    ?: readable()
+            } else {
+                settled = clock.nowMs() - phone.lastEventMs() >= phone.speed.quietMs
+                snap = outcome.snapshot ?: readable()
+            }
+        } else {
+            settled = if (fixedMs != null) {
+                clock.sleep(fixedMs)
+                clock.nowMs() - phone.lastEventMs() >= Settle.QUIET_MS
+            } else {
+                Settle.waitForQuiet(phone, clock, startMs, verified)
+            }
+            snap = readable()
+        }
+        onSettle((clock.nowMs() - settleStart).coerceAtLeast(0))
+
         val texts = ScreenItems.toJson(snap?.items.orEmpty(), height = snap?.height ?: 0.0)
         payload["texts"] = texts
         if (snap != null && (snap.incomplete || texts.size < snap.items.size)) payload["truncated"] = JsonPrimitive(true)
@@ -76,6 +124,38 @@ internal class ActionResults(
         }
         val body = JsonObject(payload)
         return if (error == null) LinkResult.ok(body) else LinkResult.error(error, body)
+    }
+
+    private data class ExpectOutcome(val matched: Boolean, val snapshot: ScreenSnapshot?, val atMs: Long)
+
+    private suspend fun awaitExpectation(expect: Expectation): ExpectOutcome {
+        val until = clock.nowMs() + expect.timeoutMs
+        var lastSnap: ScreenSnapshot? = null
+        while (true) {
+            val policy = owner()
+            if (policy.paused || !phone.readiness().accessibility || policy.blocksAny(phone.visiblePackages())) {
+                return ExpectOutcome(false, lastSnap, clock.nowMs())
+            }
+            val pkgOk = expect.pkg == null || phone.activePackage() == expect.pkg ||
+                (expect.text == null && expect.gone == null && phone.foregroundMatches(expect.pkg))
+            if (pkgOk) {
+                if (expect.text == null && expect.gone == null) {
+                    val s = readable()
+                    return ExpectOutcome(true, s, clock.nowMs())
+                }
+                val s = readable()
+                lastSnap = s
+                if (s != null && !s.incomplete) {
+                    val textOk = expect.text == null || ScreenText.exactMatches(s.items, listOf(expect.text)).isNotEmpty()
+                    val goneOk = expect.gone == null || ScreenText.exactMatches(s.items, listOf(expect.gone)).isEmpty()
+                    if (textOk && goneOk) return ExpectOutcome(true, s, clock.nowMs())
+                }
+            }
+            val left = until - clock.nowMs()
+            if (left <= 0) return ExpectOutcome(false, lastSnap, clock.nowMs())
+            val seen = phone.lastEventMs()
+            phone.awaitChange(clock, seen, minOf(100L, left))
+        }
     }
 
     companion object {

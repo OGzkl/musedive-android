@@ -57,6 +57,8 @@ class AccessibilityPhone(context: Context) : PhoneActions {
         imeAccess = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU,
     )
 
+    override val strictFreshness: Boolean get() = (app as gg.neighbor.musedive.MuseDiveApp).prefs.strictFreshness.value
+    override fun eventMetrics(): Map<String, Long> = service?.eventMetricsSnapshot().orEmpty()
     override fun lastEventMs() = service?.lastEventMs ?: 0L
     override suspend fun awaitChange(clock: Clock, after: Long, timeoutMs: Long) {
         val events = service?.changes ?: return clock.sleep(timeoutMs)
@@ -64,6 +66,7 @@ class AccessibilityPhone(context: Context) : PhoneActions {
     }
     override fun displaySizeDp(): Point = display.sizeDp()
     override fun activePackage(): String? = service?.cachedWindowState()?.activePackage
+    override fun foregroundMatches(pkg: String) = service?.foregroundMatches(pkg) == true
 
     override fun visiblePackages(): Set<String> = service?.cachedWindowState()?.visiblePackages ?: emptySet()
 

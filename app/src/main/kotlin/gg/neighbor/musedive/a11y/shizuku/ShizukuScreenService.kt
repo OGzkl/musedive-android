@@ -151,6 +151,30 @@ class ShizukuScreenService : IShizukuScreenService.Stub() {
         }
     }
 
+    override fun recoverAccessibility(componentName: String): Boolean {
+        if (componentName.isBlank()) return false
+        return runCatching {
+            val current = readSecureSetting("enabled_accessibility_services")
+            val entries = current.split(':').map { it.trim() }.filter { it.isNotEmpty() && !it.equals("null", ignoreCase = true) }.toMutableList()
+            if (componentName !in entries) entries += componentName
+            val ok1 = writeSecureSetting("enabled_accessibility_services", entries.joinToString(":"))
+            val ok2 = writeSecureSetting("accessibility_enabled", "1")
+            ok1 && ok2
+        }.getOrDefault(false)
+    }
+
+    private fun readSecureSetting(key: String): String = runCatching {
+        val proc = Runtime.getRuntime().exec(arrayOf("settings", "get", "secure", key))
+        val out = proc.inputStream.bufferedReader().readText().trim()
+        proc.waitFor()
+        if (out.isEmpty() || out.equals("null", ignoreCase = true)) "" else out
+    }.getOrDefault("")
+
+    private fun writeSecureSetting(key: String, value: String): Boolean = runCatching {
+        val proc = Runtime.getRuntime().exec(arrayOf("settings", "put", "secure", key, value))
+        proc.waitFor() == 0
+    }.getOrDefault(false)
+
     private fun readGlobalSetting(key: String): String = runCatching {
         val proc = Runtime.getRuntime().exec(arrayOf("settings", "get", "global", key))
         val out = proc.inputStream.bufferedReader().readText().trim()

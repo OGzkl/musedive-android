@@ -136,3 +136,9 @@ Payload: `ready`, `platform: "android"`, `sdk_int`, `accessibility_enabled`, `sc
 ### `device.guide` (15 s)
 
 Payload: `format: "markdown"`, `guide`: how to see and operate apps on this phone (`core/link/DeviceGuide.kt`).
+
+## Inline assertions (`expect_*`) & extended plans
+
+- `phone.tap`, `phone.type`, `phone.key`, `phone.swipe`, `phone.open` and `phone.back` accept optional `expect_text`, `expect_gone`, `expect_package` and `expect_timeout_s` (0.5..10 s, default 3 s). When supplied, the phone waits on-device for the assertion and returns `expect_matched` in the same round-trip.
+- `phone.run` (`ADVPILOT 1 ... END`) supports `OPEN_PAGE <page>`, `FILL <label> -> "<text>"`, `SCROLL_UNTIL <label>` (up to 8 scrolls with end-of-list detection) and `WAIT_UNTIL <label>` (event-driven wait).
+- `device.health` includes a compact `metrics` object (`samples`, `ok`, `p50_ms`, `p95_ms`, `read_p50_ms`, `settle_p50_ms`, `events_total`, `events_ignored`, `events_systemui`).

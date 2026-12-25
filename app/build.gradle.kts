@@ -13,8 +13,8 @@ android {
         // 26: notification channels, startForegroundService and continued gestures (DESIGN.md "SDK levels").
         minSdk = 26
         targetSdk = 36
-        versionCode = 143
-        versionName = "0.1.2-cn.12.3"
+        versionCode = 144
+        versionName = "0.1.2-cn.12.4"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -22,6 +22,9 @@ android {
         release {
             isMinifyEnabled = true
             vcsInfo.include = false
+            ndk {
+                abiFilters += "arm64-v8a"
+            }
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -51,8 +54,6 @@ android {
 dependencies {
     implementation(project(":core"))
     implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
-    implementation("net.java.dev.jna:jna:5.18.1@aar")
-    implementation("com.alphacephei:vosk-android:0.3.75@aar")
     implementation(project(":avatar"))
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

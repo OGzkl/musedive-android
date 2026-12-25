@@ -20,4 +20,7 @@
     <string name="shizuku_denied">Shizuku permission was denied. Option remains off.</string>
     <string name="task_no_animation">Disable system animations during tasks</string>
     <string name="task_no_keyboard">Hide the keyboard during tasks</string>
+    <string name="timing_parts">Queue %1$d · Read %2$d · Image %3$d · Upload %4$d · Other %5$d ms</string>
+    <string name="timing_steps">Steps (ms, included above) %1$s</string>
+    <string name="image_stats">Capture attempts %1$d · Encodes %2$d · %3$d bytes</string>
 </resources>

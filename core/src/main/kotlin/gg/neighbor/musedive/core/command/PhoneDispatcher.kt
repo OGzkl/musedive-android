@@ -45,6 +45,7 @@ class PhoneDispatcher(
     private val device = phone
     // The gate grants only one command access to these counters at a time.
     private var readMs = 0L
+    private var settleMs = 0L
     private var imageMs = 0L
     private var encodes = 0
     private var captures = 0
@@ -55,7 +56,7 @@ class PhoneDispatcher(
     private var active: Operations.Entry? = null
     private var epoch = 0L
     private var inspected: Triple<String?, Int, Long>? = null
-    private fun stamp() = Triple(device.activePackage(), device.windowId(), device.lastEventMs())
+    private fun stamp() = Triple(device.activePackage(), device.windowId(), if (device.strictFreshness) device.lastEventMs() else 0L)
 
     private fun guardWindow() {
         if (onHandoff != null && ScreenSafety.privateWindow(device.visiblePackages(), device.activePackage()))
@@ -110,10 +111,10 @@ class PhoneDispatcher(
     }
     private val frames = VisualFrame(this.phone, clock, gate, owner)
     private val history = DeltaHistory(clock)
-    private val results = ActionResults(this.phone, clock, owner, frames, history)
+    private val results = ActionResults(this.phone, clock, owner, frames, history) { settleMs += it }
     private val actions = ActionCommands(this.phone, clock, results, owner, frames)
     private val typing = TypeCommand(this.phone, clock, results, actions)
-    private val screens = ScreenCommands(this.phone, results, owner, museConnected, frames, clock, history) { bytes ->
+    private val screens = ScreenCommands(this.phone, results, owner, museConnected, frames, clock, history, trace) { bytes ->
         val start = clock.nowMs()
         try { upload(bytes) } finally { uploadMs += clock.nowMs() - start }
     }
@@ -151,6 +152,7 @@ class PhoneDispatcher(
         inspected = null
         epoch = generation
         readMs = 0
+        settleMs = 0
         imageMs = 0
         captures = 0
         encodes = 0
@@ -199,7 +201,7 @@ class PhoneDispatcher(
         val elapsed = clock.nowMs() - arrived
         val entry = CommandTrace.Entry(command, ok, CommandTrace.code(if (ok) null else error), elapsed, arrived)
         trace.note(if (queue == null) entry.copy(queueMs = elapsed) else entry.copy(queueMs = queue,
-            readMs = readMs, imageMs = imageMs, uploadMs = uploadMs, steps = steps,
+            readMs = readMs, settleMs = settleMs, imageMs = imageMs, uploadMs = uploadMs, steps = steps,
             captures = captures, encodes = encodes, imageBytes = imageBytes))
         listener.finished(command, ok)
         return result
@@ -238,7 +240,7 @@ class PhoneDispatcher(
         "phone.type" -> typing.run(p)
         "phone.key" -> actions.key(p)
         "phone.swipe" -> actions.swipe(p)
-        "phone.back" -> actions.back()
+        "phone.back" -> actions.back(p)
         "phone.home" -> actions.home()
         "phone.open" -> actions.open(p)
         "phone.run" -> runPlan(p, arrived)
